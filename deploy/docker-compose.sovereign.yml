@@ -9,8 +9,8 @@ services:
     user: "70:70"
     environment:
       POSTGRES_DB: sovereign_meet
-      POSTGRES_USER: ${MEET_DB_ADMIN_USER:?set MEET_DB_ADMIN_USER}
-      POSTGRES_PASSWORD: ${MEET_DB_ADMIN_PASSWORD:?set MEET_DB_ADMIN_PASSWORD}
+      POSTGRES_USER: ${MEET_DB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${MEET_DB_ADMIN_PASSWORD}
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -24,7 +24,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${MEET_REDIS_PASSWORD:?set MEET_REDIS_PASSWORD}", "--appendonly", "yes"]
+    command: ["redis-server", "--requirepass", "${MEET_REDIS_PASSWORD}", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -40,7 +40,7 @@ services:
     restart: unless-stopped
     command: ["--config", "/etc/livekit.yaml"]
     environment:
-      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}"
+      LIVEKIT_KEYS: ${LIVEKIT_KEYS}
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
     ports:
@@ -61,8 +61,8 @@ services:
       - SYS_ADMIN
     environment:
       EGRESS_CONFIG_FILE: /etc/egress.yaml
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
     volumes:
       - ./egress.yaml:/etc/egress.yaml:ro
       - recordings_data:/var/lib/sovereign-meet/recordings
