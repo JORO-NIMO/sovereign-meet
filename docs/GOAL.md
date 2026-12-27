@@ -37,3 +37,9 @@ The six project records linked in HANDOFF.md describe service boundaries, decisi
 ## Isolated database foundation
 
 PR #4 merged at 67e4267. Added reversible 0001 migrations, tests/foundation.sql, scripts/test_postgres.py and DATABASE.md. The security workflow runs a disposable PostgreSQL 16 job. Narrow Git and scanner exceptions permit migration sources and one fixture. Generic dumps stay blocked. No runtime changes or customer data migration. Two sensitive-path tests passed locally. Windows PostgreSQL initialization stopped at missing dict_snowball. Require the Linux postgres job before merging and retain its results. Live identity and incident remediation remain pending.
+
+## Credential primitives and isolated test store
+
+PR #5 merged at 9eff62c after the [PostgreSQL CI run](https://github.com/JORO-NIMO/sovereign-meet/actions/runs/52094929456) checked schema creation, empty-store rollback, duplicate votes, unknown voters, cross-tenant access, dump and restoration. No application database cutover yet.
+
+Added src/credentials.rs and updated the Cargo manifest and lockfile, lib, auth, HTTP validation message, web registration and login, README, INCIDENT and HANDOFF. Removed home-grown password hashing and timestamp token generation. Version 3 refuses earlier JSON files. Use independent resets only. Passwords and six-digit challenges use salted Argon2id, opaque sessions use OS randomness and in-memory digests. Two new regression tests failed before implementation. Afterwards 32 Rust unit tests and one startup integration test passed on GNU Windows. Clippy and browser JS syntax checks passed. No production deployment. Next connect SQLx, secure cookies, block unbounded requests and implement independently verified resets.

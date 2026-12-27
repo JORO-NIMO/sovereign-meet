@@ -149,7 +149,7 @@ d:/c test - rust/
 ├── src/
 │   ├── lib.rs                    # Public Rust library API & exports
 │   ├── main.rs                   # Single unified appliance (SFU + HTTP + CLI + Engine)
-│   ├── auth.rs                   # SHA-256 crypto, AuthRegistry, 6-digit codes & cloud sync
+│   ├── auth.rs                   # Test identity store and single-use challenge handling
 │   ├── error.rs                  # GrafanaError enum & Result type
 │   ├── protocol.rs               # Wire packet framing, headers & Fletcher-32 checksum
 │   ├── net.rs                    # Non-blocking UDP transport & MTU chunking
@@ -181,7 +181,7 @@ cargo test
 ```
 
 All 26 unit tests verify:
-- Cryptographic SHA-256 standard vectors & token generation
+- Argon2id password verification and opaque token lifecycle
 - Registration, 6-digit email confirmation lifecycle, and login authentication
 - Unanimous consensus recording, veto mechanisms, and mid-call revocation
 - Anti-capture permission checks and local WAV file recording
