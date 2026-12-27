@@ -15,6 +15,8 @@ pub mod openapi;
 pub mod peer;
 pub mod protocol;
 pub mod recorder;
+#[cfg(feature = "session-api")]
+pub mod session_api;
 pub mod sfu;
 pub mod smtp;
 

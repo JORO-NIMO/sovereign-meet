@@ -1,0 +1,22 @@
+# Isolated session service
+
+Build with cargo build --locked --features session-api --bin meet-session-api. This is an integration target for synthetic tenants only. The legacy application does not call it. Never point the legacy application at the same identity data or expose either service publicly during the hold.
+
+## Configuration
+
+Use a restricted pool role as described in [DATABASE.md](DATABASE.md). Supply MEET_DATABASE_URL through the process secret manager. The binary forces TLS with server name verification. Trust the installation CA. Set MEET_ORG_ID to the provisioned tenant UUID, MEET_ORIGIN to one exact HTTPS origin without a path, and optionally MEET_PORT (default 8081). The service binds IPv4 loopback and expects a same-host reverse proxy at that origin. Strip incoming forwarding headers and reject unexpected hosts at the proxy. Limit request lines, headers, total body sizes, idle connections and source rates there. Never log cookies or request bodies.
+
+## Contract
+
+Send same-origin credentials. The service rejects query strings and Authorization headers. POST requires the exact Origin and X-Meet-CSRF set to 1. No cross-origin access is granted. All responses carry no-store.
+
+| Operation | Request | Response |
+|---|---|---|
+| GET /api/health | None | 204 liveness only |
+| POST /api/auth/login | application/json object with email and password only | 204 and a Secure, HttpOnly, SameSite=Strict host-only session cookie |
+| GET /api/auth/me | Session cookie | 200 with user_id and administrator |
+| POST /api/auth/logout | Session cookie | 204 after revocation and cookie removal |
+
+A missing session returns 401. Disallowed browser origin or missing mutation header returns 403. Oversized login JSON returns 413. The process admits 32 concurrent requests and 600 non-health requests per minute, including at most five login attempts per normalised address. A limit returns 429 or 503. Database failures return 503. The handler deadline is ten seconds. These are single-process limits. Add coordinated quotas before horizontal deployment.
+
+The eight-hour database session outlives an individual HTTP request. No password, grant or session token is returned in JSON. There is no registration, recovery, mail or meeting endpoint in this service yet. Never forward unmatched requests to the legacy service. Test with python scripts/test_postgres.py. To roll back stop this process and keep ingress closed. It adds no schema changes.

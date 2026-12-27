@@ -77,6 +77,9 @@ def main() -> None:
             subprocess.run(["cargo", "test", "--locked", "--features", "identity",
                             "--test", "identity", "--", "--ignored", "--exact", "identity_lifecycle"],
                            env=identity_env, cwd=ROOT, check=True, timeout=600)
+            subprocess.run(["cargo", "test", "--locked", "--features", "session-api",
+                            "--test", "session_http", "--", "--ignored", "--exact", "session_http_contract"],
+                           env=identity_env, cwd=ROOT, check=True, timeout=600)
             snapshot = str(base / "backup")
             run("pg_dump", "-Fc", "-f", snapshot, "postgres")
             run("createdb", "restored")
