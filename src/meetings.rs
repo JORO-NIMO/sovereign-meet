@@ -69,6 +69,15 @@ impl Meetings {
         .bind(meeting_id)
         .execute(&mut **tx)
         .await?;
+        // Stop any pending or active recording whenever consent is invalidated or revoked.
+        sqlx::query(
+            "UPDATE meet.recordings SET state='stopped'
+            WHERE org_id=$1 AND meeting_id=$2 AND state IN ('pending','active')",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .execute(&mut **tx)
+        .await?;
         Ok(())
     }
 
@@ -505,5 +514,140 @@ impl Meetings {
         .ok_or(IdentityError::Denied)?;
         tx.commit().await?;
         Ok((actor.user_id, moderator || actor.user_id == host_id))
+    }
+
+    /// Start a server-side recording only when the organization enables recording,
+    /// the caller is the meeting host, the ballot is open for the current roster
+    /// revision, and 100% of eligible voters have unrevoked approvals.
+    pub async fn start_recording(
+        &self,
+        org: Uuid,
+        actor_token: &str,
+        meeting_id: Uuid,
+        ballot_id: Uuid,
+        retain_days: i32,
+    ) -> Result<Uuid> {
+        if !(1..=365).contains(&retain_days) {
+            return Err(IdentityError::InvalidInput);
+        }
+        let actor = self.identity.resolve(org, actor_token).await?;
+        let (mut tx, recording_enabled) = self.scoped(org).await?;
+        if !recording_enabled {
+            return Err(IdentityError::Denied);
+        }
+        let (host_id, roster_revision): (Uuid, i64) = sqlx::query_as(
+            "SELECT host_id, roster_revision FROM meet.meetings
+            WHERE org_id=$1 AND meeting_id=$2 AND ended_at IS NULL FOR UPDATE",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        if actor.user_id != host_id {
+            return Err(IdentityError::Denied);
+        }
+        let ballot_rev: i64 = sqlx::query_scalar(
+            "SELECT roster_revision FROM meet.ballots
+            WHERE org_id=$1 AND meeting_id=$2 AND ballot_id=$3 AND closed_at IS NULL FOR UPDATE",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .bind(ballot_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        if ballot_rev != roster_revision {
+            return Err(IdentityError::Denied);
+        }
+        let eligible: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM meet.ballot_voters
+            WHERE org_id=$1 AND meeting_id=$2 AND ballot_id=$3",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .bind(ballot_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let approved: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM meet.consent_decisions
+            WHERE org_id=$1 AND meeting_id=$2 AND ballot_id=$3
+            AND approved=true AND revoked_at IS NULL",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .bind(ballot_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if eligible == 0 || approved != eligible {
+            return Err(IdentityError::Denied);
+        }
+        let recording_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO meet.recordings(org_id,meeting_id,ballot_id,state,retain_until)
+            VALUES ($1,$2,$3,'active',now() + make_interval(days => $4))
+            ON CONFLICT DO NOTHING RETURNING recording_id",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .bind(ballot_id)
+        .bind(retain_days)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        Self::event(
+            &mut tx,
+            org,
+            actor.user_id,
+            recording_id,
+            "recording.started",
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(recording_id)
+    }
+
+    pub async fn stop_recording(
+        &self,
+        org: Uuid,
+        actor_token: &str,
+        meeting_id: Uuid,
+        recording_id: Uuid,
+    ) -> Result<()> {
+        let actor = self.identity.resolve(org, actor_token).await?;
+        let (mut tx, _) = self.scoped(org).await?;
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT user_id FROM meet.participants
+            WHERE org_id=$1 AND meeting_id=$2 AND user_id=$3
+            AND admitted_at IS NOT NULL AND left_at IS NULL",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .bind(actor.user_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        let updated = sqlx::query(
+            "UPDATE meet.recordings SET state='stopped'
+            WHERE org_id=$1 AND meeting_id=$2 AND recording_id=$3
+            AND state IN ('pending','active')",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .bind(recording_id)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(IdentityError::Denied);
+        }
+        Self::event(
+            &mut tx,
+            org,
+            actor.user_id,
+            recording_id,
+            "recording.stopped",
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 }

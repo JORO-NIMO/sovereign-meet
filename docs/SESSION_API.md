@@ -28,6 +28,8 @@ Send same-origin credentials. The service rejects query strings and Authorizatio
 | POST /api/consensus/revoke | Session cookie (voter) + meeting_id, ballot_id | 204 (revokes vote and closes ballot) |
 | GET /api/meetings/{meeting_id}/consensus/status | Session cookie (admitted participant) | 200 with honest consent status (no anti-capture claims) |
 | POST /api/meetings/{meeting_id}/media-token | Session cookie (admitted participant) | 200 with short-lived LiveKit SFU JWT and wss:// URL (503 if media unconfigured) |
+| POST /api/meetings/{meeting_id}/recordings/start | Session cookie (host, unanimous open ballot) | 201 with recording_id (fails closed if org recording disabled or consent not unanimous) |
+| POST /api/meetings/{meeting_id}/recordings/stop | Session cookie (admitted participant) | 204 (also stopped automatically on consent revocation or roster change) |
 | RETIRED /api/anticapture/status, /api/quit, /api/cloud/* | Any | 410 Gone |
 
 A missing session returns 401. Disallowed browser origin or missing mutation header returns 403. Oversized login JSON returns 413. The process admits 32 concurrent requests and 600 non-health requests per minute, including at most five login attempts per normalised address. A limit returns 429 or 503. Database failures return 503. The handler deadline is ten seconds. These are single-process limits. Add coordinated quotas before horizontal deployment.

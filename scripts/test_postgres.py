@@ -69,13 +69,13 @@ def main() -> None:
                 GRANT SELECT ON meet.organizations, meet.users, meet.memberships,
                     meet.challenges, meet.sessions, meet.enrollment_invitations,
                     meet.meetings, meet.participants, meet.ballots,
-                    meet.ballot_voters, meet.consent_decisions TO meet_runtime;
+                    meet.ballot_voters, meet.consent_decisions, meet.recordings TO meet_runtime;
                 GRANT UPDATE (name) ON meet.organizations TO meet_runtime;
                 GRANT UPDATE (revoked_at) ON meet.memberships TO meet_runtime;
                 GRANT INSERT (org_id,user_id,role) ON meet.memberships TO meet_runtime;
                 GRANT INSERT, UPDATE ON meet.users, meet.challenges, meet.sessions,
                     meet.enrollment_invitations, meet.meetings, meet.participants,
-                    meet.ballots, meet.consent_decisions TO meet_runtime;
+                    meet.ballots, meet.consent_decisions, meet.recordings TO meet_runtime;
                 GRANT INSERT ON meet.ballot_voters, meet.audit_events TO meet_runtime;
                 UPDATE meet.organizations SET recording_enabled = true
                     WHERE org_id = '10000000-0000-4000-8000-000000000001';

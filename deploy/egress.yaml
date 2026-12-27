@@ -1,0 +1,14 @@
+# Self-hosted LiveKit Egress configuration template for Sovereign Meet.
+# Writes standard playable MP4/WebM containers to customer-controlled private storage.
+# Recording must ONLY be initiated after unanimous server-enforced consent.
+
+log_level: info
+ws_url: "ws://livekit:7880"
+redis:
+  address: "redis:6379"
+  # password injected via EGRESS_REDIS_PASSWORD
+
+# API credentials injected at runtime via LIVEKIT_API_KEY and LIVEKIT_API_SECRET.
+# Output storage: local private volume (/var/lib/sovereign-meet/recordings) or
+# customer-managed S3-compatible private object storage (e.g., MinIO).
+insecure: false

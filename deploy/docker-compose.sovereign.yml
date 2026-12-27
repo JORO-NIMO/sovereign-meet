@@ -1,0 +1,84 @@
+# Sovereign Meet — Self-Hosted Production Compose Profile
+# No default production passwords. Supply all secrets via environment or secret files.
+# Kubernetes is optional; this stack runs on a single Linux host or private data centre.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    user: "70:70"
+    environment:
+      POSTGRES_DB: sovereign_meet
+      POSTGRES_USER: ${MEET_DB_ADMIN_USER:?set MEET_DB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${MEET_DB_ADMIN_PASSWORD:?set MEET_DB_ADMIN_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${MEET_REDIS_PASSWORD:?set MEET_REDIS_PASSWORD}", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${MEET_REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  livekit:
+    image: livekit/livekit-server:v1.8
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"
+      - "3478:3478/udp"
+      - "5349:5349/tcp"
+      - "50000-50200:50000-50200/udp"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+
+  egress:
+    image: livekit/egress:v1.8
+    restart: unless-stopped
+    cap_add:
+      - SYS_ADMIN
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
+    volumes:
+      - ./egress.yaml:/etc/egress.yaml:ro
+      - recordings_data:/var/lib/sovereign-meet/recordings
+    depends_on:
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  pg_data:
+  redis_data:
+  recordings_data:
