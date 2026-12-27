@@ -98,8 +98,13 @@ async fn meetings_consent_lifecycle() {
     assert!(!st.unanimous);
     assert_eq!(st.eligible_voters, 2);
     assert_eq!(st.approved_voters, 1);
+    // Recording cannot start before unanimous consent.
+    assert!(meetings
+        .start_recording(north, host_tok, meeting_id, ballot1, 30)
+        .await
+        .is_err());
 
-    // Guest approves -> unanimous!
+    // Guest approves -> unanimous! Recording can now start.
     meetings
         .vote_consent(north, guest_tok, meeting_id, ballot1, true)
         .await
@@ -109,8 +114,12 @@ async fn meetings_consent_lifecycle() {
         .await
         .unwrap();
     assert!(st.unanimous);
+    let rec1 = meetings
+        .start_recording(north, host_tok, meeting_id, ballot1, 30)
+        .await
+        .unwrap();
 
-    // Late joiner joins and is admitted -> invalidates open ballot!
+    // Late joiner joins and is admitted -> invalidates open ballot AND stops active recording!
     meetings
         .join_meeting(north, late_tok, meeting_id)
         .await
@@ -120,6 +129,11 @@ async fn meetings_consent_lifecycle() {
         .await
         .unwrap();
     assert_eq!(rev2, 2);
+    // Active recording was automatically stopped on roster change, so stopping again is denied.
+    assert!(meetings
+        .stop_recording(north, host_tok, meeting_id, rec1)
+        .await
+        .is_err());
     let st = meetings
         .consent_status(north, host_tok, meeting_id)
         .await

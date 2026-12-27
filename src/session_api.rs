@@ -132,6 +132,19 @@ struct ConsentRevoke {
     ballot_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartRecording {
+    ballot_id: String,
+    retain_days: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopRecording {
+    recording_id: String,
+}
+
 fn parse_uuid(raw: &str) -> Result<Uuid, Response> {
     Uuid::parse_str(raw).map_err(|_| reject(StatusCode::BAD_REQUEST))
 }
@@ -548,6 +561,66 @@ async fn media_token(
     }
 }
 
+async fn start_recording(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    Path(raw_meeting_id): Path<String>,
+    body: Result<Json<StartRecording>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    let (meeting_id, ballot_id) = match (parse_uuid(&raw_meeting_id), parse_uuid(&input.ballot_id))
+    {
+        (Ok(m), Ok(b)) => (m, b),
+        (Err(resp), _) | (_, Err(resp)) => return resp,
+    };
+    match ctx
+        .meetings
+        .start_recording(ctx.tenant, token, meeting_id, ballot_id, input.retain_days)
+        .await
+    {
+        Ok(recording_id) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({"recording_id": recording_id.to_string()})),
+        )
+            .into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn stop_recording(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    Path(raw_meeting_id): Path<String>,
+    body: Result<Json<StopRecording>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    let (meeting_id, recording_id) =
+        match (parse_uuid(&raw_meeting_id), parse_uuid(&input.recording_id)) {
+            (Ok(m), Ok(r)) => (m, r),
+            (Err(resp), _) | (_, Err(resp)) => return resp,
+        };
+    match ctx
+        .meetings
+        .stop_recording(ctx.tenant, token, meeting_id, recording_id)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failure(err),
+    }
+}
+
 async fn handle(ctx: Context, req: Request, next: Next) -> Response {
     if req.uri().query().is_some() || req.headers().contains_key(header::AUTHORIZATION) {
         return reject(StatusCode::BAD_REQUEST);
@@ -640,6 +713,14 @@ pub fn router_with_media(
             get(consent_status),
         )
         .route("/api/meetings/{meeting_id}/media-token", post(media_token))
+        .route(
+            "/api/meetings/{meeting_id}/recordings/start",
+            post(start_recording),
+        )
+        .route(
+            "/api/meetings/{meeting_id}/recordings/stop",
+            post(stop_recording),
+        )
         .route("/api/anticapture/status", get(retired))
         .route("/api/quit", post(retired))
         .route("/api/cloud/sync", post(retired))
