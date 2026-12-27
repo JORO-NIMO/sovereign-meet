@@ -13,6 +13,9 @@ Send same-origin credentials. The service rejects query strings and Authorizatio
 | Operation | Request | Response |
 |---|---|---|
 | GET /api/health | None | 204 liveness only |
+| POST /api/auth/register | application/json object with invite_token, email and password only | 204 after atomic single-use invite redemption (never returns verification challenge) |
+| POST /api/auth/verify | application/json object with token only | 204 after consuming verification challenge |
+| POST /api/auth/reset/confirm | application/json object with token and password only | 204 after consuming reset challenge and revoking sessions |
 | POST /api/auth/login | application/json object with email and password only | 204 and a Secure, HttpOnly, SameSite=Strict host-only session cookie |
 | GET /api/auth/me | Session cookie | 200 with user_id and administrator |
 | POST /api/auth/logout | Session cookie | 204 after revocation and cookie removal |

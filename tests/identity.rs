@@ -54,6 +54,44 @@ async fn identity_lifecycle() {
         service.resolve(north, &fresh).await.unwrap().user_id,
         user.user_id
     );
+    // Non-administrator cannot issue enrollment invitations.
+    assert!(matches!(
+        service
+            .issue_enrollment_invite(north, &fresh, "invitee@example.invalid", false)
+            .await,
+        Err(IdentityError::Denied)
+    ));
+    // Administrator issues a single-use enrollment invitation; concurrent redemptions yield one winner.
+    let admin_token = env::var("MEET_FIXTURE_ADMIN_TOKEN").expect("missing admin fixture token");
+    let invitee = "invitee@example.invalid";
+    let invite_pass = "invited synthetic passphrase";
+    let invite = service
+        .issue_enrollment_invite(north, &admin_token, invitee, false)
+        .await
+        .unwrap();
+    assert!(service
+        .redeem_enrollment_invite(south, &invite, invitee, invite_pass)
+        .await
+        .is_err());
+    assert!(service
+        .redeem_enrollment_invite(north, &invite, "wrong@example.invalid", invite_pass)
+        .await
+        .is_err());
+    let (r1, r2) = tokio::join!(
+        service.redeem_enrollment_invite(north, &invite, invitee, invite_pass),
+        service.redeem_enrollment_invite(north, &invite, invitee, invite_pass)
+    );
+    assert_ne!(r1.is_ok(), r2.is_ok());
+    let verify_token = r1.or(r2).unwrap();
+    service.verify(north, &verify_token).await.unwrap();
+    let invited_session = service.login(north, invitee, invite_pass).await.unwrap();
+    assert!(
+        !service
+            .resolve(north, &invited_session)
+            .await
+            .unwrap()
+            .administrator
+    );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM meet.users")
         .fetch_one(&pool)
         .await

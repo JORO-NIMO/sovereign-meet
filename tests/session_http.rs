@@ -145,5 +145,50 @@ async fn session_http_contract() {
             .status(),
         429
     );
+    // Registration without a valid enrollment invitation is rejected (fail-closed).
+    let bad_reg = r#"{"invite_token":"tok_0000000000000000000000000000000000000000000000000000000000000000","email":"new@example.invalid","password":"a synthetic phrase for tests"}"#;
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/api/auth/register",
+            bad_reg,
+            ORIGIN,
+            true,
+            ""
+        )
+        .await
+        .status(),
+        401
+    );
+    // Verification and reset confirmation reject invalid tokens.
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/api/auth/verify",
+            r#"{"token":"tok_invalid"}"#,
+            ORIGIN,
+            true,
+            ""
+        )
+        .await
+        .status(),
+        401
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/api/auth/reset/confirm",
+            r#"{"token":"tok_invalid","password":"a synthetic phrase for tests"}"#,
+            ORIGIN,
+            true,
+            ""
+        )
+        .await
+        .status(),
+        401
+    );
     pool.close().await;
 }
