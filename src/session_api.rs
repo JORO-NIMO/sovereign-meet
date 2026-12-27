@@ -105,29 +105,33 @@ struct ResetConfirm {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MeetingRef {
-    meeting_id: Uuid,
+    meeting_id: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AdmitPeer {
-    meeting_id: Uuid,
-    user_id: Uuid,
+    meeting_id: String,
+    user_id: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConsentVote {
-    meeting_id: Uuid,
-    ballot_id: Uuid,
+    meeting_id: String,
+    ballot_id: String,
     approved: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConsentRevoke {
-    meeting_id: Uuid,
-    ballot_id: Uuid,
+    meeting_id: String,
+    ballot_id: String,
+}
+
+fn parse_uuid(raw: &str) -> Result<Uuid, Response> {
+    Uuid::parse_str(raw).map_err(|_| reject(StatusCode::BAD_REQUEST))
 }
 
 #[derive(Serialize)]
@@ -311,9 +315,13 @@ async fn join_peer(
         Ok(value) => value,
         Err(error) => return reject(error.status()),
     };
+    let meeting_id = match parse_uuid(&input.meeting_id) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
     match ctx
         .meetings
-        .join_meeting(ctx.tenant, token, input.meeting_id)
+        .join_meeting(ctx.tenant, token, meeting_id)
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -333,9 +341,13 @@ async fn admit_peer(
         Ok(value) => value,
         Err(error) => return reject(error.status()),
     };
+    let (meeting_id, user_id) = match (parse_uuid(&input.meeting_id), parse_uuid(&input.user_id)) {
+        (Ok(m), Ok(u)) => (m, u),
+        (Err(resp), _) | (_, Err(resp)) => return resp,
+    };
     match ctx
         .meetings
-        .admit_participant(ctx.tenant, token, input.meeting_id, input.user_id)
+        .admit_participant(ctx.tenant, token, meeting_id, user_id)
         .await
     {
         Ok(roster_revision) => {
@@ -357,9 +369,13 @@ async fn leave_peer(
         Ok(value) => value,
         Err(error) => return reject(error.status()),
     };
+    let meeting_id = match parse_uuid(&input.meeting_id) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
     match ctx
         .meetings
-        .leave_meeting(ctx.tenant, token, input.meeting_id)
+        .leave_meeting(ctx.tenant, token, meeting_id)
         .await
     {
         Ok(roster_revision) => {
@@ -381,9 +397,13 @@ async fn request_consent(
         Ok(value) => value,
         Err(error) => return reject(error.status()),
     };
+    let meeting_id = match parse_uuid(&input.meeting_id) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
     match ctx
         .meetings
-        .request_consent_ballot(ctx.tenant, token, input.meeting_id)
+        .request_consent_ballot(ctx.tenant, token, meeting_id)
         .await
     {
         Ok(ballot_id) => (
@@ -407,15 +427,14 @@ async fn vote_consent(
         Ok(value) => value,
         Err(error) => return reject(error.status()),
     };
+    let (meeting_id, ballot_id) =
+        match (parse_uuid(&input.meeting_id), parse_uuid(&input.ballot_id)) {
+            (Ok(m), Ok(b)) => (m, b),
+            (Err(resp), _) | (_, Err(resp)) => return resp,
+        };
     match ctx
         .meetings
-        .vote_consent(
-            ctx.tenant,
-            token,
-            input.meeting_id,
-            input.ballot_id,
-            input.approved,
-        )
+        .vote_consent(ctx.tenant, token, meeting_id, ballot_id, input.approved)
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -435,9 +454,14 @@ async fn revoke_consent(
         Ok(value) => value,
         Err(error) => return reject(error.status()),
     };
+    let (meeting_id, ballot_id) =
+        match (parse_uuid(&input.meeting_id), parse_uuid(&input.ballot_id)) {
+            (Ok(m), Ok(b)) => (m, b),
+            (Err(resp), _) | (_, Err(resp)) => return resp,
+        };
     match ctx
         .meetings
-        .revoke_consent(ctx.tenant, token, input.meeting_id, input.ballot_id)
+        .revoke_consent(ctx.tenant, token, meeting_id, ballot_id)
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -448,10 +472,14 @@ async fn revoke_consent(
 async fn consent_status(
     State(ctx): State<Context>,
     headers: HeaderMap,
-    Path(meeting_id): Path<Uuid>,
+    Path(raw_meeting_id): Path<String>,
 ) -> Response {
     let Some(token) = cookie(&headers) else {
         return reject(StatusCode::UNAUTHORIZED);
+    };
+    let meeting_id = match parse_uuid(&raw_meeting_id) {
+        Ok(id) => id,
+        Err(resp) => return resp,
     };
     match ctx
         .meetings
