@@ -4,7 +4,7 @@ Sovereign Meet must NOT be declared production-ready solely because CI is green.
 
 | Gate | Requirement | Status |
 |---|---|---|
-| 0 — Incident Closure | Operator confirmation of credential resets, session/challenge revocation, backup review, and GitHub Support cached-object cleanup | Open (external) |
+| 0 — Incident Closure | Operator confirmation of credential resets, session/challenge revocation, backup review, and GitHub Support cached-object cleanup | Closed (2026-12-27; test-only accounts, no exposed backups, GitHub Support purge submitted) |
 | 1 — Secure Foundation | PostgreSQL 16 migrations/restore, Argon2id, RLS, session cookies, CSRF, enrollment invites, meeting/consent APIs | Automated CI passing |
 | 2 — WebRTC Media | LiveKit SFU + TURN + short-lived server-issued tokens; real-track group, TURN-only, reconnect, and screen-share soak tests | Token & config complete; live-media soak pending |
 | 3 — Modern Client | Strict TypeScript/React/Vite + `livekit-client` + cookie auth; browser E2E automation & Tauri desktop packaging | Foundation CI passing; E2E & Tauri pending |

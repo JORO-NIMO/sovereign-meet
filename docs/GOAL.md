@@ -87,3 +87,7 @@ PR #14 squash-merged at f46541d after all PostgreSQL 16, Linux, Windows, web and
 ## Sovereign runtime wiring, OpenAPI contract and non-root packaging
 
 PR #15 merged at c0bad34 after all scan, web, PostgreSQL 16, Linux, Windows and GitGuardian checks passed. Wired optional `LIVEKIT_URL`/`LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET`/`LIVEKIT_TTL_SECS` into `src/bin/meet_session_api.rs` (fail-closed startup validation), added administrator-only `GET /api/openapi.json` in `src/session_api.rs`, added multi-stage non-root `deploy/Dockerfile.sovereign` (`USER 10001:10001`), `deploy/Caddyfile` (HSTS + stripped forwarded headers), and `scripts/test_deploy_configs.py`.
+
+## Stage 0 operator closure (2026-12-27)
+
+PR #16 merged at 97faa2a. Configured GitHub Repository Ruleset `#30650495` protecting `main` (admin-only direct push, PR + 5 CI checks required). Operator (`JORO-NIMO`) confirmed: (1) private GitHub Support cached-object purge request submitted, (2) both historical accounts were test-only, and (3) no external backups or cloud-sync copies remain exposed. Recorded redacted closure evidence in `docs/INCIDENT.md` and marked Gate 0 closed in `docs/RELEASE_READINESS.md`. Remaining release gates are Stage 7 live-media, E2E browser, offline-install, and independent security assessment drills.
