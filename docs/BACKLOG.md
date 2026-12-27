@@ -3,8 +3,8 @@
 Work in order. Independent foundation development can proceed on isolated synthetic environments during containment. An open gate blocks promotion.
 
 1. Incident owner verifies credential resets, session and code revocation, backup disposition, old downloads and cached-object cleanup. Record redacted evidence under [incident response](INCIDENT.md).
-2. Database owner creates reversible PostgreSQL migrations and tests cross-tenant constraints, duplicate votes, rebuild and restore against a real engine.
-3. Identity owner implements Argon2id, random opaque credentials, atomic challenge consumption, throttling, secure cookies, reset and revocation. Remove legacy fallback.
+2. Initial PostgreSQL migration, tenant constraints, duplicate votes and disposable restore passed. Test production-grade backup, independent host recovery and runtime cutover before promotion.
+3. Argon2id, scoped sessions, atomic challenge consumption, recovery transactions and the isolated cookie API passed integration tests. Complete verified invitation and mail delivery, coordinated rate limiting and browser cutover. Retire legacy authentication.
 4. API owner implements the [route matrix](THREAT_MODEL.md) with Axum, typed OpenAPI, access middleware and negative tests. Update web and MCP callers together.
 5. Meeting owner implements audited consent, roster invalidation and revocation. Keep recording disabled. Remove unsupported capture claims.
 6. Operations owner adds dependency and image checks, restricted network tests and recovery drills.

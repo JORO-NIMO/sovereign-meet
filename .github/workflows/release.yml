@@ -17,7 +17,9 @@ jobs:
     needs: verification
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Validate Compose configuration
         run: ADMIN_PASSWORD=ci-validation-only docker compose config --quiet
       - name: Build production container image
@@ -27,7 +29,9 @@ jobs:
     needs: container-configuration
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt
       - run: rustup override set 1.96.0
       - name: Verify quality gates
