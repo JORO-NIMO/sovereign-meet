@@ -1,0 +1,22 @@
+# Sovereign Meet — Reproducible Multi-Stage Non-Root Build
+FROM rust:1.96-slim-bookworm AS api-builder
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN cargo build --release --locked --features session-api --bin meet-session-api
+
+FROM node:24-slim AS web-builder
+WORKDIR /web
+COPY web-app/package.json web-app/tsconfig.json web-app/vite.config.ts web-app/index.html ./
+COPY web-app/src ./src
+RUN npm install --no-audit --no-fund && npm run build
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin meet
+COPY --from=api-builder /src/target/release/meet-session-api /usr/local/bin/meet-session-api
+COPY --from=web-builder /web/dist /srv/web
+USER 10001:10001
+EXPOSE 8081
+ENTRYPOINT ["/usr/local/bin/meet-session-api"]
