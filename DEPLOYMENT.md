@@ -81,7 +81,7 @@ sudo ufw enable
 
 1. Clone or copy this repository to your VPS:
    ```bash
-   git clone https://github.com/JORO-NIMO/grafana.git /opt/safespaces-grafana
+   git clone https://github.com/JORO-NIMO/sovereign-meet.git /opt/safespaces-grafana
    cd /opt/safespaces-grafana
    ```
 
