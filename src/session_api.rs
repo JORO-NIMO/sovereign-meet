@@ -1,7 +1,10 @@
 //! Single-tenant session routes. Serve only behind the configured same-origin HTTPS proxy.
-use crate::identity::{Identity, IdentityError};
+use crate::{
+    identity::{Identity, IdentityError},
+    meetings::Meetings,
+};
 use axum::{
-    extract::{DefaultBodyLimit, Request, State},
+    extract::{DefaultBodyLimit, Path, Request, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -23,6 +26,7 @@ const WINDOW: Duration = Duration::from_secs(60);
 #[derive(Clone)]
 struct Context {
     identity: Arc<Identity>,
+    meetings: Arc<Meetings>,
     tenant: Uuid,
     origin: HeaderValue,
     limits: Arc<Mutex<Limits>>,
@@ -96,6 +100,34 @@ struct Verify {
 struct ResetConfirm {
     token: String,
     password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MeetingRef {
+    meeting_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdmitPeer {
+    meeting_id: Uuid,
+    user_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsentVote {
+    meeting_id: Uuid,
+    ballot_id: Uuid,
+    approved: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsentRevoke {
+    meeting_id: Uuid,
+    ballot_id: Uuid,
 }
 
 #[derive(Serialize)]
@@ -253,6 +285,188 @@ async fn reset_confirm(
     }
 }
 
+async fn create_meeting(State(ctx): State<Context>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    match ctx.meetings.create_meeting(ctx.tenant, token).await {
+        Ok(meeting_id) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({"meeting_id": meeting_id.to_string()})),
+        )
+            .into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn join_peer(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    body: Result<Json<MeetingRef>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx
+        .meetings
+        .join_meeting(ctx.tenant, token, input.meeting_id)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn admit_peer(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    body: Result<Json<AdmitPeer>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx
+        .meetings
+        .admit_participant(ctx.tenant, token, input.meeting_id, input.user_id)
+        .await
+    {
+        Ok(roster_revision) => {
+            Json(serde_json::json!({"roster_revision": roster_revision})).into_response()
+        }
+        Err(err) => failure(err),
+    }
+}
+
+async fn leave_peer(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    body: Result<Json<MeetingRef>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx
+        .meetings
+        .leave_meeting(ctx.tenant, token, input.meeting_id)
+        .await
+    {
+        Ok(roster_revision) => {
+            Json(serde_json::json!({"roster_revision": roster_revision})).into_response()
+        }
+        Err(err) => failure(err),
+    }
+}
+
+async fn request_consent(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    body: Result<Json<MeetingRef>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx
+        .meetings
+        .request_consent_ballot(ctx.tenant, token, input.meeting_id)
+        .await
+    {
+        Ok(ballot_id) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({"ballot_id": ballot_id.to_string()})),
+        )
+            .into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn vote_consent(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    body: Result<Json<ConsentVote>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx
+        .meetings
+        .vote_consent(
+            ctx.tenant,
+            token,
+            input.meeting_id,
+            input.ballot_id,
+            input.approved,
+        )
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn revoke_consent(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    body: Result<Json<ConsentRevoke>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx
+        .meetings
+        .revoke_consent(ctx.tenant, token, input.meeting_id, input.ballot_id)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn consent_status(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    Path(meeting_id): Path<Uuid>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    match ctx
+        .meetings
+        .consent_status(ctx.tenant, token, meeting_id)
+        .await
+    {
+        Ok(status) => Json(status).into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn retired() -> Response {
+    reject(StatusCode::GONE)
+}
+
 async fn handle(ctx: Context, req: Request, next: Next) -> Response {
     if req.uri().query().is_some() || req.headers().contains_key(header::AUTHORIZATION) {
         return reject(StatusCode::BAD_REQUEST);
@@ -302,8 +516,10 @@ pub fn router(identity: Arc<Identity>, tenant: Uuid, origin: &str) -> Result<Rou
     {
         return Err("expected one HTTPS origin and a non-nil tenant");
     }
+    let meetings = Arc::new(Meetings::new(identity.clone()));
     let ctx = Context {
         identity,
+        meetings,
         tenant,
         origin: HeaderValue::from_str(origin).map_err(|_| "invalid origin")?,
         limits: Arc::new(Mutex::new(Limits {
@@ -321,6 +537,21 @@ pub fn router(identity: Arc<Identity>, tenant: Uuid, origin: &str) -> Result<Rou
         .route("/api/auth/reset/confirm", post(reset_confirm))
         .route("/api/auth/me", get(me))
         .route("/api/auth/logout", post(logout))
+        .route("/api/meetings", post(create_meeting))
+        .route("/api/peers/join", post(join_peer))
+        .route("/api/peers/admit", post(admit_peer))
+        .route("/api/peers/leave", post(leave_peer))
+        .route("/api/consensus/request", post(request_consent))
+        .route("/api/consensus/vote", post(vote_consent))
+        .route("/api/consensus/revoke", post(revoke_consent))
+        .route(
+            "/api/meetings/{meeting_id}/consensus/status",
+            get(consent_status),
+        )
+        .route("/api/anticapture/status", get(retired))
+        .route("/api/quit", post(retired))
+        .route("/api/cloud/sync", post(retired))
+        .route("/api/cloud/status", get(retired))
         .fallback(|| async { reject(StatusCode::NOT_FOUND) })
         .layer(DefaultBodyLimit::max(4096))
         .layer(middleware::from_fn_with_state(ctx.clone(), protect))

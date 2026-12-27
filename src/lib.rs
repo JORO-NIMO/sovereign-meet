@@ -10,6 +10,8 @@ pub mod http;
 #[cfg(feature = "identity")]
 pub mod identity;
 pub mod media;
+#[cfg(feature = "identity")]
+pub mod meetings;
 pub mod net;
 pub mod openapi;
 pub mod peer;

@@ -190,5 +190,18 @@ async fn session_http_contract() {
         .status(),
         401
     );
+    // Retired misleading/unsafe routes return 410 Gone; unauthenticated meeting creation returns 401.
+    assert_eq!(
+        send(&app, "GET", "/api/anticapture/status", "", "", false, "")
+            .await
+            .status(),
+        410
+    );
+    assert_eq!(
+        send(&app, "POST", "/api/meetings", "{}", ORIGIN, true, "")
+            .await
+            .status(),
+        401
+    );
     pool.close().await;
 }
