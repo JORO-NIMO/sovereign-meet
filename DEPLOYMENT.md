@@ -1,3 +1,5 @@
+> **Incident hold.** Historical development instructions only. Keep public access and outgoing sync disabled. See [store quarantine and recovery](docs/INCIDENT.md) before upgrading. Preserve original volumes offline. Do not run these commands against a live deployment.
+
 # Safe Spaces AI Innovation Hub - Production Deployment Guide
 
 This guide details how to host **Grafana** at `grafana.safespaceshub.com`, self-host **Stalwart Mail Server** for SMTP at `mail.safespaceshub.com`, and link with the Safe Spaces Cloud Vault at `filefran.safespaceshub.com`.
@@ -169,4 +171,4 @@ If running directly on the host OS:
 - [ ] Test SMTP with `POST /api/smtp/test` — confirms Stalwart handshake.
 - [ ] Register user and verify email with 6-digit code.
 - [ ] Start video meeting and test 100% unanimous recording ballot and instant revocation.
-- [ ] Test optional cloud vault push to `https://filefran.safespaceshub.com/api/v1/vault/sync`.
+- [ ] Confirm outgoing backup sync is blocked during the incident.

@@ -1,10 +1,8 @@
-# Safe Spaces Grafana: Zero-Data Real-Time Conference Engine
+# Sovereign Meet | legacy conferencing prototype
 
-**Safe Spaces Grafana** is an all-in-one, privacy-first, zero-data real-time video conferencing engine developed by **Safe Spaces AI Innovation Hub - SMC Limited** (Mbarara, Uganda).
+**Security incident open. Keep this prototype isolated and use synthetic test data only.** See [incident response](docs/INCIDENT.md) before starting the application. Versions 1.2.0 and 1.2.1 must remain offline. The old UDP relay is experimental and the browser uses peer connections. Production WebRTC forwarding, durable identity and independently verified consent are pending.
 
-The entire system is packaged into a **single unified appliance (`grafana`)** containing the core media engine, in-memory stateless SFU relay, embedded WebRTC UI server, desktop console, and self-hosted SMTP client.
-
-Built with **zero external crate dependencies** using pure Rust standard library (`std`) for maximum performance, minimal attack surface, and instant compilation.
+The existing grafana executable remains available for development. Cargo.lock pins Serde, serde_json and tempfile for the transitional test store. The sections below describe the historical prototype and are not verified deployment guarantees. Follow the [current implementation plan](docs/IMPLEMENTATION.md).
 
 ---
 
@@ -145,7 +143,7 @@ While `grafana` is running, the terminal console accepts:
 
 ```
 d:/c test - rust/
-├── Cargo.toml                    # Standard Cargo package manifest (Zero external crates)
+├── Cargo.toml                    # Standard Cargo package manifest
 ├── Dockerfile                    # Multi-stage container build for Grafana
 ├── logo.png                      # Official Safe Spaces AI Innovation Hub brand emblem
 ├── src/

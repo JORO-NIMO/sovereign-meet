@@ -70,6 +70,14 @@ fn main() {
         std::process::exit(2);
     }
 
+    let auth_registry = match grafana::auth::AuthRegistry::open() {
+        Ok(registry) => Arc::new(Mutex::new(registry)),
+        Err(_) => {
+            eprintln!("Startup refused. Account storage is legacy, invalid or inaccessible. See docs/INCIDENT.md before recovery.");
+            std::process::exit(2);
+        }
+    };
+
     println!("=================================================================");
     println!("  GRAFANA ALL-IN-ONE VIDEO CALLING APPLIANCE (Rust Edition v1.2)  ");
     println!("  Zero-Cloud Data | 100% Unanimous Consensus | Pure Memory Mesh  ");
@@ -193,7 +201,6 @@ fn main() {
         http_port
     );
     let signal_hub = Arc::new(Mutex::new(grafana::http::SignalHub::default()));
-    let auth_registry = Arc::new(Mutex::new(grafana::auth::AuthRegistry::new()));
     let http_config = HttpServerConfig {
         port: http_port,
         sfu_packets: sfu_packets.clone(),

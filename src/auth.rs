@@ -6,9 +6,10 @@
 //! 3. Voluntary Cloud Sync: Explicit opt-in backup pushed to `filefran.safespaceshub.com`.
 //! 4. Admin Monitoring: Admin dashboard to view opted-in user backups and system health.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -132,7 +133,8 @@ pub fn generate_salt() -> String {
 // Data Models
 // =========================================================================
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UserAccount {
     pub username: String,
     pub email: String,
@@ -149,7 +151,8 @@ pub struct UserAccount {
     pub last_sync_at: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BackupAuditEntry {
     pub username: String,
     pub email: String,
@@ -174,20 +177,50 @@ pub struct AuthRegistry {
     backup_logs: Vec<BackupAuditEntry>,
 }
 
-impl Default for AuthRegistry {
-    fn default() -> Self {
-        let default_vault = std::env::var("GRAFANA_VAULT_PATH")
-            .unwrap_or_else(|_| "data/grafana_vault.json".to_string());
-        Self::with_vault_path(Some(default_vault))
-    }
+const STORE_VERSION: u32 = 2;
+const MAX_STORE_SIZE: u64 = 16 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredAccounts {
+    version: u32,
+    users: Vec<UserAccount>,
+    backup_logs: Vec<BackupAuditEntry>,
+}
+
+#[derive(Serialize)]
+struct StoreSnapshot<'a> {
+    version: u32,
+    users: Vec<&'a UserAccount>,
+    backup_logs: &'a [BackupAuditEntry],
+}
+
+fn invalid_store() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "Legacy or invalid account store",
+    )
 }
 
 impl AuthRegistry {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn open() -> io::Result<Self> {
+        let path = match std::env::var("GRAFANA_VAULT_PATH") {
+            Ok(value) if !value.trim().is_empty() => value,
+            Err(std::env::VarError::NotPresent) => "data/grafana_vault.json".to_owned(),
+            _ => return Err(invalid_store()),
+        };
+        let password = std::env::var("ADMIN_PASSWORD").map_err(|_| invalid_store())?;
+        if password.trim().is_empty() {
+            return Err(invalid_store());
+        }
+        Self::initialize(Some(path), Some(password))
     }
 
-    pub fn with_vault_path(vault_path: Option<String>) -> Self {
+    pub fn with_vault_path(vault_path: Option<String>) -> io::Result<Self> {
+        Self::initialize(vault_path, None)
+    }
+
+    fn initialize(vault_path: Option<String>, password: Option<String>) -> io::Result<Self> {
         let mut reg = Self {
             vault_path,
             users: HashMap::new(),
@@ -197,12 +230,12 @@ impl AuthRegistry {
         };
 
         // Attempt to load existing ledger from disk
-        let loaded = reg.load_from_disk().unwrap_or(0);
+        let loaded = reg.load_from_disk()?;
 
         // An administrator is seeded only when its credential is supplied explicitly.
         // This prevents a new production instance from acquiring a known password.
         if loaded == 0 {
-            if let Ok(admin_password) = std::env::var("ADMIN_PASSWORD") {
+            if let Some(admin_password) = password {
                 let admin_pass = admin_password.trim();
                 if !admin_pass.is_empty() {
                     let admin_email = "admin@safespaceshub.com".to_string();
@@ -228,12 +261,12 @@ impl AuthRegistry {
 
                     reg.users.insert(admin_email.clone(), admin_account);
                     reg.usernames.insert(admin_user, admin_email);
-                    let _ = reg.save_to_disk();
+                    reg.persist(true)?;
                 }
             }
         }
 
-        reg
+        Ok(reg)
     }
 
     fn now_secs() -> u64 {
@@ -340,7 +373,11 @@ impl AuthRegistry {
         self.usernames
             .insert(u_clean.to_lowercase(), e_clean.clone());
         self.users.insert(e_clean.clone(), account);
-        let _ = self.save_to_disk();
+        if self.save_to_disk().is_err() {
+            self.usernames.remove(&u_clean.to_lowercase());
+            self.users.remove(&e_clean);
+            return Err(GrafanaError::Io);
+        }
 
         Ok((e_clean, code))
     }
@@ -450,12 +487,15 @@ impl AuthRegistry {
         let e_clean = email.trim().to_lowercase();
         let now = Self::now_secs();
         let mut audit_log_entry = None;
+        let log_count = self.backup_logs.len();
+        let previous;
 
         {
             let user = self
                 .users
                 .get_mut(&e_clean)
                 .ok_or(GrafanaError::PeerNotFound)?;
+            previous = user.clone();
             user.allow_cloud_sync = allow_sync;
             if allow_sync {
                 if let Some(payload) = backup_payload {
@@ -478,7 +518,11 @@ impl AuthRegistry {
             self.backup_logs.push(entry);
         }
 
-        let _ = self.save_to_disk();
+        if self.save_to_disk().is_err() {
+            self.users.insert(e_clean, previous);
+            self.backup_logs.truncate(log_count);
+            return Err(GrafanaError::Io);
+        }
         Ok(())
     }
 
@@ -493,308 +537,82 @@ impl AuthRegistry {
     }
 
     /// Atomically persist user ledger to disk.
-    pub fn save_to_disk(&self) -> std::io::Result<()> {
-        let path_str = match &self.vault_path {
-            Some(p) => p,
-            None => return Ok(()),
+    pub fn save_to_disk(&self) -> io::Result<()> {
+        self.persist(false)
+    }
+
+    fn persist(&self, bootstrap: bool) -> io::Result<()> {
+        let Some(path) = self.vault_path.as_deref().map(Path::new) else {
+            return Ok(());
         };
-
-        let p = Path::new(path_str);
-        if let Some(parent) = p.parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = fs::create_dir_all(parent);
-            }
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        fs::create_dir_all(dir)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+        let snapshot = StoreSnapshot {
+            version: STORE_VERSION,
+            users: self.users.values().collect(),
+            backup_logs: &self.backup_logs,
+        };
+        serde_json::to_writer(tmp.as_file_mut(), &snapshot).map_err(io::Error::other)?;
+        if tmp.as_file().metadata()?.len() > MAX_STORE_SIZE {
+            return Err(invalid_store());
         }
-
-        let mut json = String::from("{\n  \"version\": 1,\n  \"users\": [\n");
-        let mut first = true;
-        for user in self.users.values() {
-            if !first {
-                json.push_str(",\n");
-            }
-            first = false;
-            json.push_str(&format!(
-                "    {{\n      \"username\": \"{}\",\n      \"email\": \"{}\",\n      \"salt\": \"{}\",\n      \"password_hash\": \"{}\",\n      \"is_verified\": {},\n      \"verification_code\": \"{}\",\n      \"verification_expires\": {},\n      \"is_admin\": {},\n      \"created_at\": {},\n      \"allow_cloud_sync\": {},\n      \"sync_destination\": \"{}\",\n      \"backup_data\": {},\n      \"last_sync_at\": {}\n    }}",
-                escape_json_str(&user.username),
-                escape_json_str(&user.email),
-                escape_json_str(&user.salt),
-                escape_json_str(&user.password_hash),
-                user.is_verified,
-                escape_json_str(&user.verification_code),
-                user.verification_expires,
-                user.is_admin,
-                user.created_at,
-                user.allow_cloud_sync,
-                escape_json_str(&user.sync_destination),
-                match &user.backup_data {
-                    Some(b) => format!("\"{}\"", escape_json_str(b)),
-                    None => "null".to_string(),
-                },
-                user.last_sync_at
-            ));
+        tmp.as_file().sync_all()?;
+        if bootstrap {
+            tmp.persist_noclobber(path)?;
+        } else {
+            tmp.persist(path)?;
         }
-        json.push_str("\n  ],\n  \"backup_logs\": [\n");
-        let mut first_log = true;
-        for log in &self.backup_logs {
-            if !first_log {
-                json.push_str(",\n");
-            }
-            first_log = false;
-            json.push_str(&format!(
-                "    {{\n      \"username\": \"{}\",\n      \"email\": \"{}\",\n      \"destination\": \"{}\",\n      \"payload_size\": {},\n      \"timestamp\": {}\n    }}",
-                escape_json_str(&log.username),
-                escape_json_str(&log.email),
-                escape_json_str(&log.destination),
-                log.payload_size,
-                log.timestamp
-            ));
-        }
-        json.push_str("\n  ]\n}\n");
-
-        let tmp_path = format!("{}.tmp", path_str);
-        {
-            let mut f = File::create(&tmp_path)?;
-            f.write_all(json.as_bytes())?;
-            f.flush()?;
-        }
-        fs::rename(tmp_path, path_str)?;
         Ok(())
     }
 
-    /// Load user accounts and backup records from local disk.
-    pub fn load_from_disk(&mut self) -> std::io::Result<usize> {
-        let path_str = match &self.vault_path {
-            Some(p) => p,
-            None => return Ok(0),
-        };
-
-        if !Path::new(path_str).exists() {
+    fn load_from_disk(&mut self) -> io::Result<usize> {
+        let Some(path) = self.vault_path.as_deref() else {
             return Ok(0);
-        }
-
-        let mut f = File::open(path_str)?;
-        let mut content = String::new();
-        f.read_to_string(&mut content)?;
-
-        let mut count = 0;
-
-        // Parse users array
-        if let Some(users_idx) = content.find("\"users\":") {
-            let after_users = &content[users_idx + 8..];
-            if let Some(arr_start) = after_users.find('[') {
-                let user_objs = extract_json_objects(&after_users[arr_start..]);
-                for obj in user_objs {
-                    let username = match extract_field_str(&obj, "username") {
-                        Some(u) => u,
-                        None => continue,
-                    };
-                    let email = match extract_field_str(&obj, "email") {
-                        Some(e) => e,
-                        None => continue,
-                    };
-                    let salt = extract_field_str(&obj, "salt").unwrap_or_default();
-                    let password_hash = match extract_field_str(&obj, "password_hash") {
-                        Some(h) => h,
-                        None => continue,
-                    };
-                    let is_verified = extract_field_str(&obj, "is_verified")
-                        .map(|v| v == "true")
-                        .unwrap_or(false);
-                    let verification_code =
-                        extract_field_str(&obj, "verification_code").unwrap_or_default();
-                    let verification_expires = extract_field_str(&obj, "verification_expires")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(0);
-                    let is_admin = extract_field_str(&obj, "is_admin")
-                        .map(|v| v == "true")
-                        .unwrap_or(false);
-                    let created_at = extract_field_str(&obj, "created_at")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(0);
-                    let allow_cloud_sync = extract_field_str(&obj, "allow_cloud_sync")
-                        .map(|v| v == "true")
-                        .unwrap_or(false);
-                    let sync_destination = extract_field_str(&obj, "sync_destination")
-                        .unwrap_or_else(|| "https://filefran.safespaceshub.com".to_string());
-                    let backup_data = extract_field_str(&obj, "backup_data");
-                    let last_sync_at = extract_field_str(&obj, "last_sync_at")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(0);
-
-                    let account = UserAccount {
-                        username: username.clone(),
-                        email: email.clone(),
-                        salt,
-                        password_hash,
-                        is_verified,
-                        verification_code,
-                        verification_expires,
-                        is_admin,
-                        created_at,
-                        allow_cloud_sync,
-                        sync_destination,
-                        backup_data,
-                        last_sync_at,
-                    };
-
-                    self.usernames
-                        .insert(username.to_lowercase(), email.clone());
-                    self.users.insert(email, account);
-                    count += 1;
-                }
+        };
+        match fs::symlink_metadata(path) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(err) => return Err(err),
+            Ok(meta) if !meta.is_file() || meta.len() > MAX_STORE_SIZE => {
+                return Err(invalid_store())
             }
+            Ok(_) => {}
         }
-
-        // Parse backup logs array
-        if let Some(logs_idx) = content.find("\"backup_logs\":") {
-            let after_logs = &content[logs_idx + 14..];
-            if let Some(arr_start) = after_logs.find('[') {
-                let log_objs = extract_json_objects(&after_logs[arr_start..]);
-                for obj in log_objs {
-                    if let (Some(u), Some(e), Some(d), Some(s), Some(t)) = (
-                        extract_field_str(&obj, "username"),
-                        extract_field_str(&obj, "email"),
-                        extract_field_str(&obj, "destination"),
-                        extract_field_str(&obj, "payload_size").and_then(|v| v.parse().ok()),
-                        extract_field_str(&obj, "timestamp").and_then(|v| v.parse().ok()),
-                    ) {
-                        self.backup_logs.push(BackupAuditEntry {
-                            username: u,
-                            email: e,
-                            destination: d,
-                            payload_size: s,
-                            timestamp: t,
-                        });
-                    }
-                }
+        let mut bytes = Vec::new();
+        File::open(path)?
+            .take(MAX_STORE_SIZE + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_STORE_SIZE {
+            return Err(invalid_store());
+        }
+        let store: StoredAccounts = serde_json::from_slice(&bytes).map_err(|_| invalid_store())?;
+        if store.version != STORE_VERSION || store.users.is_empty() {
+            return Err(invalid_store());
+        }
+        for user in store.users {
+            let email = user.email.trim().to_lowercase();
+            let name = user.username.trim().to_lowercase();
+            if email.is_empty()
+                || name.is_empty()
+                || user.salt.is_empty()
+                || user.password_hash.is_empty()
+                || (user.is_admin && !user.is_verified)
+                || (user.is_verified
+                    && (!user.verification_code.is_empty() || user.verification_expires != 0))
+                || self.usernames.contains_key(&name)
+                || self.users.contains_key(&email)
+            {
+                return Err(invalid_store());
             }
+            self.usernames.insert(name, email.clone());
+            self.users.insert(email, user);
         }
-
-        Ok(count)
+        self.backup_logs = store.backup_logs;
+        Ok(self.users.len())
     }
-}
-
-// =========================================================================
-// Pure Rust JSON Serialization & Parsing Utilities (Zero Crates)
-// =========================================================================
-
-fn escape_json_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 16);
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-fn unescape_json_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            match chars.next() {
-                Some('"') => out.push('"'),
-                Some('\\') => out.push('\\'),
-                Some('n') => out.push('\n'),
-                Some('r') => out.push('\r'),
-                Some('t') => out.push('\t'),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push('\\'),
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-fn extract_field_str(json: &str, field: &str) -> Option<String> {
-    let pattern = format!("\"{}\"", field);
-    let key_idx = json.find(&pattern)?;
-    let after_key = &json[key_idx + pattern.len()..];
-    let colon_idx = after_key.find(':')?;
-    let val_part = after_key[colon_idx + 1..].trim_start();
-
-    if let Some(rest) = val_part.strip_prefix('"') {
-        let mut escaped = false;
-        let mut end_idx = None;
-        for (i, c) in rest.char_indices() {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                end_idx = Some(i);
-                break;
-            }
-        }
-        end_idx.map(|idx| unescape_json_str(&rest[..idx]))
-    } else if val_part.starts_with("null") {
-        None
-    } else {
-        let end = val_part
-            .find(|c: char| c == ',' || c == '}' || c == ']' || c.is_whitespace())
-            .unwrap_or(val_part.len());
-        let slice = val_part[..end].trim();
-        if slice.is_empty() {
-            None
-        } else {
-            Some(slice.to_string())
-        }
-    }
-}
-
-fn extract_json_objects(array_json: &str) -> Vec<String> {
-    let mut objs = Vec::new();
-    let mut depth = 0;
-    let mut start = None;
-    let mut in_string = false;
-    let mut escaped = false;
-
-    for (i, c) in array_json.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if c == '\\' && in_string {
-            escaped = true;
-            continue;
-        }
-        if c == '"' {
-            in_string = !in_string;
-            continue;
-        }
-        if !in_string {
-            if c == '{' {
-                if depth == 0 {
-                    start = Some(i);
-                }
-                depth += 1;
-            } else if c == '}' {
-                if depth > 0 {
-                    depth -= 1;
-                    if depth == 0 {
-                        if let Some(s) = start {
-                            objs.push(array_json[s..=i].to_string());
-                        }
-                        start = None;
-                    }
-                }
-            } else if c == ']' && depth == 0 {
-                break;
-            }
-        }
-    }
-    objs
 }
 
 #[cfg(test)]
@@ -815,8 +633,52 @@ mod tests {
     }
 
     #[test]
+    fn persistence_failure_rolls_back_mutations() {
+        let mut reg = AuthRegistry::with_vault_path(None).unwrap();
+        let (email, _) = reg
+            .register("member", "member@example.invalid", "synthetic-test-only")
+            .unwrap();
+        reg.vault_path = Some("Cargo.toml/impossible.json".into());
+        assert!(matches!(
+            reg.register("other", "other@example.invalid", "synthetic-test-only"),
+            Err(GrafanaError::Io)
+        ));
+        assert_eq!(reg.users.len(), 1);
+        assert_eq!(reg.usernames.len(), 1);
+        assert!(matches!(
+            reg.update_cloud_sync(&email, true, Some("test")),
+            Err(GrafanaError::Io)
+        ));
+        assert!(!reg.users[&email].allow_cloud_sync);
+        assert!(reg.users[&email].backup_data.is_none());
+        assert!(reg.backup_logs.is_empty());
+    }
+
+    #[test]
+    fn legacy_or_corrupt_stores_are_never_reseeded() {
+        let path = format!("target/invalid-store-{}.json", std::process::id());
+        for bytes in [
+            r#"{"version":1,"users":[],"backup_logs":[]}"#,
+            r#"{"version":2,"users":[],"backup_logs":[]}"#,
+            r#"{"version":2,"users":[{}],"backup_logs":[]}"#,
+            r#"{"version":2,"users":["#,
+        ] {
+            fs::write(&path, bytes).unwrap();
+            let result = AuthRegistry::initialize(
+                Some(path.clone()),
+                Some(String::from("synthetic-test-only")),
+            );
+            assert!(
+                matches!(result, Err(ref err) if err.kind() == std::io::ErrorKind::InvalidData)
+            );
+            assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn verification_is_single_use_and_never_authenticates_a_verified_account() {
-        let mut reg = AuthRegistry::with_vault_path(None);
+        let mut reg = AuthRegistry::with_vault_path(None).unwrap();
         let (email, code) = reg
             .register(
                 "participant",
@@ -841,7 +703,7 @@ mod tests {
 
     #[test]
     fn verification_requires_durable_commit() {
-        let mut reg = AuthRegistry::with_vault_path(None);
+        let mut reg = AuthRegistry::with_vault_path(None).unwrap();
         let (email, code) = reg
             .register("member", "member@example.invalid", "synthetic-test-only")
             .unwrap();
@@ -856,7 +718,7 @@ mod tests {
 
     #[test]
     fn test_register_verify_login_lifecycle() {
-        let mut reg = AuthRegistry::with_vault_path(None);
+        let mut reg = AuthRegistry::with_vault_path(None).unwrap();
 
         // 1. Register
         let (email, code) = reg
@@ -893,7 +755,7 @@ mod tests {
         let _ = fs::remove_file(&test_vault_path);
 
         // 1. Create registry with test vault path
-        let mut reg1 = AuthRegistry::with_vault_path(Some(test_vault_path.clone()));
+        let mut reg1 = AuthRegistry::with_vault_path(Some(test_vault_path.clone())).unwrap();
         let (_, code) = reg1
             .register(
                 "persistent_user",
@@ -912,7 +774,7 @@ mod tests {
         reg1.save_to_disk().unwrap();
 
         // 2. Create second fresh registry pointing to the same file
-        let mut reg2 = AuthRegistry::with_vault_path(Some(test_vault_path.clone()));
+        let mut reg2 = AuthRegistry::with_vault_path(Some(test_vault_path.clone())).unwrap();
 
         // 3. Verify user was restored from disk and can log in with salted password
         let (token, user) = reg2.login("persistent_user", "MyPassword99").unwrap();
