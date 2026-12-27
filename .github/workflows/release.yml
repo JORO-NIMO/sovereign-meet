@@ -1,4 +1,4 @@
-name: Build and publish release
+name: Validate packaging during incident hold
 
 on:
   push:
@@ -25,22 +25,18 @@ jobs:
 
   windows-release:
     needs: container-configuration
-    permissions:
-      contents: write
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: dtolnay/rust-toolchain@1.96.0
-        with:
-          targets: x86_64-pc-windows-msvc
-          components: clippy, rustfmt
+      - run: rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt
+      - run: rustup override set 1.96.0
       - name: Verify quality gates
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test --all-targets
       - name: Build Windows release
-        run: cargo build --release
+        run: cargo build --locked --release
         env:
           CARGO_TARGET_DIR: target/installer
       - name: Install NSIS
@@ -48,17 +44,8 @@ jobs:
       - name: Create installer
         shell: pwsh
         run: |
-          $version = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}'.TrimStart('v') } else { '1.2.1' }
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.2.1' }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version" }
           $binaryPath = 'target\installer\release\grafana.exe'
           if (-not (Test-Path $binaryPath)) { throw "The Windows release binary was not produced at $binaryPath." }
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DAPP_VERSION=$version" "/DBINARY_PATH=$binaryPath" installer/grafana.nsi
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Safe-Spaces-Grafana-Setup
-          path: target/installer/release/Safe-Spaces-Grafana-Setup-*.exe
-      - name: Publish GitHub release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: target/installer/release/Safe-Spaces-Grafana-Setup-*.exe
