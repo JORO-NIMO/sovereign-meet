@@ -2,6 +2,8 @@
 data/
 recordings/
 backups/
+web-app/node_modules/
+web-app/dist/
 secrets/
 *vault*.json*
 .env.*

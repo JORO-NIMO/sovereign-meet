@@ -71,3 +71,7 @@ PR #10 merged at a1bae66 after all PostgreSQL 16, Linux, Windows and security ch
 ## Stage 2A — LiveKit SFU token issuance and self-hosted config
 
 PR #11 merged at a4a915c after all PostgreSQL 16, Linux, Windows and security checks passed. Added `src/livekit.rs` (RFC 4231-verified HMAC-SHA256 HS256 JWT issuance with strict `wss://`, 32+ byte secret, 60–900s TTL validation, and redacted `Debug`), `Meetings::is_admitted` in `src/meetings.rs`, `POST /api/meetings/{meeting_id}/media-token` in `src/session_api.rs` (fail-closed `503` when unconfigured), `deploy/livekit.yaml` (Redis single-home room placement + embedded TURN/TLS template), and `docs/MEDIA.md`. Next build the Stage 3 React + TypeScript + Vite web client with official LiveKit SDK and cookie auth.
+
+## Stage 3A — React, TypeScript and LiveKit web client foundation
+
+PR #12 merged at 99bfee7 after all PostgreSQL 16, Linux, Windows and security checks passed. Added `web-app/` (strict TypeScript, React 19, Vite 6, official `livekit-client` SDK) with same-origin cookie auth (`web-app/src/api.ts`, zero `localStorage` bearer tokens, `X-Meet-CSRF: 1` on mutations), `ErrorBoundary`, Sovereign Meet branding, lobby, LiveKit SFU room (`adaptiveStream`, `dynacast`, simulcast, camera/mic/screen-share controls, connection quality badge), and server-enforced recording consent controls (`web-app/src/MeetingRoom.tsx`). Legacy `web/` remains untouched until parity. Next add Stage 4 Egress recording pipeline and Stage 5 non-root Docker Compose sovereign deployment.
