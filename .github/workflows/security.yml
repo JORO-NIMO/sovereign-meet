@@ -35,8 +35,8 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt
       - run: cargo +1.96.0 fmt --check
-      - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
-      - run: cargo +1.96.0 test --locked --all-targets
+      - run: cargo +1.96.0 clippy --locked --all-features --all-targets -- -D warnings
+      - run: cargo +1.96.0 test --locked --all-features --all-targets
 
   postgres:
     runs-on: ubuntu-24.04
@@ -44,7 +44,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - run: rustup toolchain install 1.96.0 --profile minimal
       - name: Check migration, tenant boundaries and restore
         run: python3 scripts/test_postgres.py
         env:
+          RUSTUP_TOOLCHAIN: 1.96.0
           PG_BIN: /usr/lib/postgresql/16/bin

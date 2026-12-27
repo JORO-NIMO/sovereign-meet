@@ -1,12 +1,5 @@
-//! # Grafana: High-Performance, Privacy-First, Zero-Data Video Calling Engine in Rust
-//!
-//! Production Rust Library API (v1.2.1)
-//!
-//! Enforces:
-//! 1. Zero Cloud Data: Stateless UDP routing, zero database, zero server disk caching.
-//! 2. Unanimous Consensus Recording: 100% agreement required from all room participants.
-//! 3. Dynamic Revocation: Mid-call revocation instantly halts local disk capture.
-//! 4. Scalable Media Architecture: Multi-track Audio, Video, Screen Share, and Presentations.
+//! Sovereign Meet transitional components. The legacy application is isolated
+//! from the PostgreSQL identity boundary and is not approved for deployment.
 
 pub mod auth;
 pub mod consensus;
@@ -14,6 +7,8 @@ mod credentials;
 pub mod engine;
 pub mod error;
 pub mod http;
+#[cfg(feature = "identity")]
+pub mod identity;
 pub mod media;
 pub mod net;
 pub mod openapi;
