@@ -37,3 +37,14 @@ jobs:
       - run: cargo +1.96.0 fmt --check
       - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
       - run: cargo +1.96.0 test --locked --all-targets
+
+  postgres:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check migration, tenant boundaries and restore
+        run: python3 scripts/test_postgres.py
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin

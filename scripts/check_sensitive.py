@@ -7,6 +7,8 @@ import sys
 
 
 def forbidden(path: str) -> bool:
+    if re.fullmatch(r"migrations/[0-9]{4}_[a-z_]+\.(up|down)\.sql", path) or path == "tests/foundation.sql":
+        return False
     *folders, name = path.casefold().split("/")
     if set(folders) & {"data", "backups", "recordings", "secrets"}:
         return True
