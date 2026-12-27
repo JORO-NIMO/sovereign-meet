@@ -21,3 +21,11 @@ Rust callers must handle AuthRegistry::open() returning io::Result. Explicit wit
 ## Distribution status
 
 Releases v1.2.0 and v1.2.1 were withdrawn to draft status after matching both installer digests. The public releases listing contained neither release after withdrawal. Both tags still point at the cleaned history. Do not republish the drafts. Historical source archives, prior downloads, existing CI artifacts, local checkpoints and third-party caches require separate review. This action did not revoke accounts or disable running binaries.
+
+## Stage 0 operator closure (2026-12-27)
+
+- **Git history & distribution**: `data/grafana_vault.json` purged from `main`, `v1.2.0`, and `v1.2.1`; `v1.2.0` and `v1.2.1` withdrawn to draft; `scan` + Gitleaks + GitGuardian enforced in CI; `main` protected by Repository Ruleset `#30650495`.
+- **Account disposition**: Operator (`JORO-NIMO`) confirmed the two historical accounts were test-only (no production accounts compromised).
+- **Backup & cloud-sync disposition**: Operator confirmed no external backups or cloud-sync copies remain exposed.
+- **GitHub Support cached-object purge**: Operator confirmed the private GitHub Support purge request for pre-rewrite commit `6cbb823d19424ae2f4c3e0a3370e2416728180cf` and its ancestors has been submitted.
+- **Gate 0 status**: Closed (pending GitHub Support's asynchronous backend purge completion).
