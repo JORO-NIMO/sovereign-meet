@@ -1,0 +1,108 @@
+/**
+ * Typed same-origin cookie API client for Sovereign Meet.
+ * Uses Secure, HttpOnly, SameSite=Strict __Host-meet cookies and X-Meet-CSRF: 1.
+ * Never stores bearer tokens in localStorage or sessionStorage.
+ */
+
+export interface Profile {
+  user_id: string;
+  administrator: boolean;
+}
+
+export interface ConsentStatus {
+  meeting_id: string;
+  ballot_id: string | null;
+  roster_revision: number;
+  eligible_voters: number;
+  approved_voters: number;
+  unanimous: boolean;
+  recording_enabled: boolean;
+}
+
+export interface MediaTokenResponse {
+  url: string;
+  token: string;
+  expires_in: number;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (method === "POST") {
+    headers["Content-Type"] = "application/json";
+    headers["X-Meet-CSRF"] = "1";
+  }
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers,
+    body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, `Request failed (${res.status})`);
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  me: () => request<Profile>("GET", "/api/auth/me"),
+  login: (email: string, password: string) =>
+    request<void>("POST", "/api/auth/login", { email, password }),
+  register: (invite_token: string, email: string, password: string) =>
+    request<void>("POST", "/api/auth/register", {
+      invite_token,
+      email,
+      password,
+    }),
+  verify: (token: string) => request<void>("POST", "/api/auth/verify", { token }),
+  logout: () => request<void>("POST", "/api/auth/logout"),
+  createMeeting: () => request<{ meeting_id: string }>("POST", "/api/meetings"),
+  joinMeeting: (meeting_id: string) =>
+    request<void>("POST", "/api/peers/join", { meeting_id }),
+  admitPeer: (meeting_id: string, user_id: string) =>
+    request<{ roster_revision: number }>("POST", "/api/peers/admit", {
+      meeting_id,
+      user_id,
+    }),
+  leaveMeeting: (meeting_id: string) =>
+    request<{ roster_revision: number }>("POST", "/api/peers/leave", {
+      meeting_id,
+    }),
+  requestConsent: (meeting_id: string) =>
+    request<{ ballot_id: string }>("POST", "/api/consensus/request", {
+      meeting_id,
+    }),
+  voteConsent: (meeting_id: string, ballot_id: string, approved: boolean) =>
+    request<void>("POST", "/api/consensus/vote", {
+      meeting_id,
+      ballot_id,
+      approved,
+    }),
+  revokeConsent: (meeting_id: string, ballot_id: string) =>
+    request<void>("POST", "/api/consensus/revoke", { meeting_id, ballot_id }),
+  consentStatus: (meeting_id: string) =>
+    request<ConsentStatus>(
+      "GET",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/consensus/status`,
+    ),
+  requestMediaToken: (meeting_id: string) =>
+    request<MediaTokenResponse>(
+      "POST",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/media-token`,
+    ),
+};

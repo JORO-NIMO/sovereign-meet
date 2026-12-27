@@ -50,3 +50,17 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: 1.96.0
           PG_BIN: /usr/lib/postgresql/16/bin
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Typecheck and build React client
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
