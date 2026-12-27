@@ -1,0 +1,245 @@
+//! Single-tenant session routes. Serve only behind the configured same-origin HTTPS proxy.
+use crate::identity::{Identity, IdentityError};
+use axum::{
+    extract::{DefaultBodyLimit, Request, State},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::types::Uuid;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::Semaphore;
+
+const COOKIE: &str = "__Host-meet";
+const WINDOW: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+struct Context {
+    identity: Arc<Identity>,
+    tenant: Uuid,
+    origin: HeaderValue,
+    limits: Arc<Mutex<Limits>>,
+    capacity: Arc<Semaphore>,
+}
+
+struct Limits {
+    since: Instant,
+    total: usize,
+    logins: HashMap<String, usize>,
+}
+
+impl Limits {
+    fn allow(&mut self, principal: Option<&str>) -> bool {
+        if self.since.elapsed() >= WINDOW {
+            self.since = Instant::now();
+            self.total = 0;
+            self.logins.clear();
+        }
+        if let Some(email) = principal {
+            let key = email.trim().to_lowercase();
+            if self.logins.len() >= 600 && !self.logins.contains_key(&key) {
+                return false;
+            }
+            let count = self.logins.entry(key).or_default();
+            if *count >= 5 {
+                return false;
+            }
+            *count += 1;
+        } else {
+            if self.total >= 600 {
+                return false;
+            }
+            self.total += 1;
+        }
+        true
+    }
+}
+
+impl Context {
+    fn permit(&self, email: Option<&str>) -> bool {
+        self.limits
+            .lock()
+            .is_ok_and(|mut limits| limits.allow(email))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login {
+    email: String,
+    password: String,
+}
+
+#[derive(Serialize)]
+struct Profile {
+    user_id: String,
+    administrator: bool,
+}
+
+fn reject(code: StatusCode) -> Response {
+    (code, Json(serde_json::json!({"error":code.as_u16()}))).into_response()
+}
+
+fn failure(err: IdentityError) -> Response {
+    reject(match err {
+        IdentityError::Denied | IdentityError::InvalidInput => StatusCode::UNAUTHORIZED,
+        IdentityError::Busy => StatusCode::TOO_MANY_REQUESTS,
+        IdentityError::Storage => StatusCode::SERVICE_UNAVAILABLE,
+    })
+}
+
+fn cookie(headers: &HeaderMap) -> Option<&str> {
+    let mut session = None;
+    for field in headers.get_all(header::COOKIE) {
+        for pair in field.to_str().ok()?.split(';') {
+            let Some((key, value)) = pair.trim().split_once('=') else {
+                continue;
+            };
+            if key == COOKIE {
+                let entropy = value.strip_prefix("tok_")?;
+                if session.is_some()
+                    || entropy.len() != 64
+                    || !entropy.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return None;
+                }
+                session = Some(value);
+            }
+        }
+    }
+    session
+}
+
+fn set_session(value: &str, remove: bool) -> Response {
+    let expiry = if remove { "; Max-Age=0" } else { "" };
+    let Ok(mut field) = HeaderValue::from_str(&format!(
+        "{COOKIE}={value}; HttpOnly; Secure; SameSite=Strict; Path=/{expiry}"
+    )) else {
+        return reject(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    field.set_sensitive(true);
+    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, field)]).into_response()
+}
+
+async fn login(
+    State(ctx): State<Context>,
+    body: Result<Json<Login>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    if !ctx.permit(Some(&input.email)) {
+        return reject(StatusCode::TOO_MANY_REQUESTS);
+    }
+    match ctx
+        .identity
+        .login(ctx.tenant, &input.email, &input.password)
+        .await
+    {
+        Ok(token) => set_session(&token, false),
+        Err(err) => failure(err),
+    }
+}
+
+async fn me(State(ctx): State<Context>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    match ctx.identity.resolve(ctx.tenant, token).await {
+        Ok(principal) => Json(Profile {
+            user_id: principal.user_id.to_string(),
+            administrator: principal.administrator,
+        })
+        .into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn logout(State(ctx): State<Context>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    match ctx.identity.logout(ctx.tenant, token).await {
+        Ok(()) | Err(IdentityError::Denied) => set_session("", true),
+        Err(err) => failure(err),
+    }
+}
+
+async fn handle(ctx: Context, req: Request, next: Next) -> Response {
+    if req.uri().query().is_some() || req.headers().contains_key(header::AUTHORIZATION) {
+        return reject(StatusCode::BAD_REQUEST);
+    }
+    let mut origins = req.headers().get_all(header::ORIGIN).iter();
+    let origin = origins.next();
+    if origins.next().is_some()
+        || origin.is_some_and(|o| o != ctx.origin)
+        || (req.method() == Method::POST
+            && (origin.is_none() || req.headers().get("x-meet-csrf").is_none_or(|v| v != "1")))
+    {
+        return reject(StatusCode::FORBIDDEN);
+    }
+    if req.uri().path() != "/api/health" && !ctx.permit(None) {
+        return reject(StatusCode::TOO_MANY_REQUESTS);
+    }
+    let Ok(_permit) = ctx.capacity.try_acquire() else {
+        return reject(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    tokio::time::timeout(Duration::from_secs(10), next.run(req))
+        .await
+        .unwrap_or_else(|_| reject(StatusCode::REQUEST_TIMEOUT))
+}
+
+async fn protect(State(ctx): State<Context>, req: Request, next: Next) -> Response {
+    let mut response = handle(ctx, req, next).await;
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    response
+}
+
+pub fn router(identity: Arc<Identity>, tenant: Uuid, origin: &str) -> Result<Router, &'static str> {
+    let uri = origin.parse::<Uri>().map_err(|_| "invalid origin")?;
+    let authority = uri.authority().ok_or("missing authority")?;
+    if uri.scheme_str() != Some("https")
+        || origin != format!("https://{authority}")
+        || authority.as_str().contains(['@', '*'])
+        || tenant.is_nil()
+    {
+        return Err("expected one HTTPS origin and a non-nil tenant");
+    }
+    let ctx = Context {
+        identity,
+        tenant,
+        origin: HeaderValue::from_str(origin).map_err(|_| "invalid origin")?,
+        limits: Arc::new(Mutex::new(Limits {
+            since: Instant::now(),
+            total: 0,
+            logins: HashMap::new(),
+        })),
+        capacity: Arc::new(Semaphore::new(32)),
+    };
+    Ok(Router::new()
+        .route("/api/health", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/me", get(me))
+        .route("/api/auth/logout", post(logout))
+        .fallback(|| async { reject(StatusCode::NOT_FOUND) })
+        .layer(DefaultBodyLimit::max(4096))
+        .layer(middleware::from_fn_with_state(ctx.clone(), protect))
+        .with_state(ctx))
+}

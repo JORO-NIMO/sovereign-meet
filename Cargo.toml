@@ -24,13 +24,23 @@ path = "examples/consensus_test.rs"
 
 [dependencies]
 argon2 = "0.5.3"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"], optional = true }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.10"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"], optional = true }
 tempfile = { version = "3.27.0", default-features = false }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"], optional = true }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net"], optional = true }
 
 [features]
 identity = ["dep:sqlx", "dep:tokio"]
+session-api = ["identity", "dep:axum"]
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[[bin]]
+name = "meet-session-api"
+path = "src/bin/meet_session_api.rs"
+required-features = ["session-api"]
