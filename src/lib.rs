@@ -9,6 +9,7 @@ pub mod error;
 pub mod http;
 #[cfg(feature = "identity")]
 pub mod identity;
+pub mod livekit;
 pub mod media;
 #[cfg(feature = "identity")]
 pub mod meetings;
