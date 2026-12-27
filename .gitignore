@@ -38,3 +38,6 @@ Safe-Spaces-Grafana-Setup-*.exe
 Thumbs.db
 scratch/
 safespaces_footer.html
+!/migrations/[0-9][0-9][0-9][0-9]_*.up.sql
+!/migrations/[0-9][0-9][0-9][0-9]_*.down.sql
+!/tests/foundation.sql

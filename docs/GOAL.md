@@ -33,3 +33,7 @@ PR #2 merged at 0c1b3a7 after Linux and Windows checks passed. The next change r
 ## Foundation planning and release hold
 
 The six project records linked in HANDOFF.md describe service boundaries, decisions, route policies, evidence and work order. The skill now requires a handoff update. Added scripts/test_release_policy.py and changed release.yml to validate packaging with read-only permissions. Automatic GitHub publication and uploaded installers are suspended. Existing downloads remain affected. No runtime or database changes. Both new checks failed before implementation and all eight Python tests passed afterwards. Stage 0 remains open. Next test PostgreSQL migrations using a temporary cluster.
+
+## Isolated database foundation
+
+PR #4 merged at 67e4267. Added reversible 0001 migrations, tests/foundation.sql, scripts/test_postgres.py and DATABASE.md. The security workflow runs a disposable PostgreSQL 16 job. Narrow Git and scanner exceptions permit migration sources and one fixture. Generic dumps stay blocked. No runtime changes or customer data migration. Two sensitive-path tests passed locally. Windows PostgreSQL initialization stopped at missing dict_snowball. Require the Linux postgres job before merging and retain its results. Live identity and incident remediation remain pending.
