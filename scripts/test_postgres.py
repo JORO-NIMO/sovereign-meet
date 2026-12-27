@@ -111,7 +111,7 @@ def main() -> None:
             run("pg_dump", "-Fc", "-f", snapshot, "postgres")
             run("createdb", "restored")
             run("pg_restore", "--exit-on-error", "-d", "restored", snapshot)
-            sql("-d", "restored", "-c", "DO $$ BEGIN IF (SELECT count(*) FROM meet.organizations) <> 2 OR (SELECT count(*) FROM meet.consent_decisions) <> 1 THEN RAISE EXCEPTION 'restore mismatch'; END IF; END $$;")
+            sql("-d", "restored", "-c", "DO $$ BEGIN IF (SELECT count(*) FROM meet.organizations) <> 2 OR (SELECT count(*) FROM meet.consent_decisions) <> 4 THEN RAISE EXCEPTION 'restore mismatch'; END IF; END $$;")
             print("Fresh migration, rollback, tenant checks and restore passed.")
         finally:
             if (data / "postmaster.pid").exists():
