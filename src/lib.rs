@@ -10,6 +10,7 @@
 
 pub mod auth;
 pub mod consensus;
+mod credentials;
 pub mod engine;
 pub mod error;
 pub mod http;

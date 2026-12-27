@@ -15,133 +15,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{GrafanaError, GrafanaResult};
 
-// =========================================================================
-// Pure Rust Standard SHA-256 (FIPS 180-4) Implementation
-// Zero external dependencies.
-// =========================================================================
-
-const K: [u32; 64] = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-];
-
-pub fn sha256_hex(data: &[u8]) -> String {
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-
-    let bit_len = (data.len() as u64) * 8;
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while (msg.len() % 64) != 56 {
-        msg.push(0x00);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-
-    let (chunks, []) = msg.as_chunks::<64>() else {
-        unreachable!("SHA-256 padding must produce complete 64-byte chunks");
-    };
-    for chunk in chunks {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-
-        let mut a = h[0];
-        let mut b = h[1];
-        let mut c = h[2];
-        let mut d = h[3];
-        let mut e = h[4];
-        let mut f = h[5];
-        let mut g = h[6];
-        let mut h_val = h[7];
-
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let temp1 = h_val
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = s0.wrapping_add(maj);
-
-            h_val = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(h_val);
-    }
-
-    let mut hex_str = String::with_capacity(64);
-    for val in h {
-        hex_str.push_str(&format!("{:08x}", val));
-    }
-    hex_str
-}
-
-pub fn hash_password_salted(password: &str, salt: &str) -> String {
-    let combined = format!("{}:{}", salt, password);
-    sha256_hex(combined.as_bytes())
-}
-
-pub fn generate_salt() -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(123456789);
-    let seed = format!("{:x}:salt:{}:grafana", now, std::process::id());
-    sha256_hex(seed.as_bytes())[..16].to_string()
-}
-
-// =========================================================================
-// Data Models
-// =========================================================================
+use crate::credentials;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UserAccount {
     pub username: String,
     pub email: String,
-    pub salt: String,
     pub password_hash: String,
     pub is_verified: bool,
-    pub verification_code: String,
+    verification_code: String,
+    failed_attempts: u8,
     pub verification_expires: u64,
     pub is_admin: bool,
     pub created_at: u64,
@@ -173,11 +57,11 @@ pub struct AuthRegistry {
     pub vault_path: Option<String>,
     users: HashMap<String, UserAccount>, // Key: lowercase email
     usernames: HashMap<String, String>,  // Key: lowercase username -> lowercase email
-    sessions: HashMap<String, SessionRecord>, // Key: opaque session token
+    sessions: HashMap<[u8; 32], SessionRecord>, // Key: session token digest
     backup_logs: Vec<BackupAuditEntry>,
 }
 
-const STORE_VERSION: u32 = 2;
+const STORE_VERSION: u32 = 3;
 const MAX_STORE_SIZE: u64 = 16 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -210,7 +94,7 @@ impl AuthRegistry {
             _ => return Err(invalid_store()),
         };
         let password = std::env::var("ADMIN_PASSWORD").map_err(|_| invalid_store())?;
-        if password.trim().is_empty() {
+        if !credentials::password_allowed(&password) {
             return Err(invalid_store());
         }
         Self::initialize(Some(path), Some(password))
@@ -236,20 +120,20 @@ impl AuthRegistry {
         // This prevents a new production instance from acquiring a known password.
         if loaded == 0 {
             if let Some(admin_password) = password {
-                let admin_pass = admin_password.trim();
+                let admin_pass = admin_password.as_str();
                 if !admin_pass.is_empty() {
                     let admin_email = "admin@safespaceshub.com".to_string();
                     let admin_user = "admin".to_string();
-                    let salt = generate_salt();
-                    let pass_hash = hash_password_salted(admin_pass, &salt);
+                    let pass_hash =
+                        credentials::hash_secret(admin_pass).map_err(|_| invalid_store())?;
 
                     let admin_account = UserAccount {
                         username: admin_user.clone(),
                         email: admin_email.clone(),
-                        salt,
                         password_hash: pass_hash,
                         is_verified: true,
                         verification_code: String::new(),
+                        failed_attempts: 0,
                         verification_expires: 0,
                         is_admin: true,
                         created_at: Self::now_secs(),
@@ -276,15 +160,6 @@ impl AuthRegistry {
             .unwrap_or(0)
     }
 
-    fn generate_code() -> String {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(123456);
-        let code = ((now % 900000) + 100000) as u32;
-        code.to_string()
-    }
-
     fn session_ttl_seconds() -> u64 {
         std::env::var("GRAFANA_SESSION_TTL_SECONDS")
             .ok()
@@ -293,37 +168,21 @@ impl AuthRegistry {
             .unwrap_or(DEFAULT_SESSION_TTL_SECONDS)
     }
 
-    fn generate_token(email: &str) -> String {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or_default();
-        let seed = format!(
-            "{}:{}:{}:{}",
-            email,
-            now,
-            std::process::id(),
-            generate_salt()
-        );
-        format!("tok_{}", sha256_hex(seed.as_bytes()))
-    }
-
-    fn create_session(&mut self, email: &str) -> (String, u64) {
+    fn create_session(&mut self, email: &str, token: &str) {
         let now = Self::now_secs();
         self.sessions.retain(|_, s| s.expires_at > now);
         let expires_at = now.saturating_add(Self::session_ttl_seconds());
-        let token = Self::generate_token(email);
+
         self.sessions.insert(
-            token.clone(),
+            credentials::digest(token),
             SessionRecord {
                 email: email.to_string(),
                 expires_at,
             },
         );
-        (token, expires_at)
     }
 
-    /// Register a new user with cryptographic salt and sha256 hashing.
+    /// Register a pending account with separate Argon2id hashes for password and challenge.
     pub fn register(
         &mut self,
         username: &str,
@@ -332,7 +191,7 @@ impl AuthRegistry {
     ) -> GrafanaResult<(String, String)> {
         let u_clean = username.trim().to_string();
         let e_clean = email.trim().to_lowercase();
-        let p_clean = password.trim();
+        let p_clean = password;
 
         if u_clean.len() < 2 {
             return Err(GrafanaError::InvalidParam);
@@ -340,7 +199,7 @@ impl AuthRegistry {
         if !e_clean.contains('@') || !e_clean.contains('.') {
             return Err(GrafanaError::InvalidParam);
         }
-        if p_clean.len() < 6 {
+        if !credentials::password_allowed(p_clean) {
             return Err(GrafanaError::InvalidParam);
         }
 
@@ -349,18 +208,17 @@ impl AuthRegistry {
             return Err(GrafanaError::InvalidParam);
         }
 
-        let code = Self::generate_code();
-        let expires = Self::now_secs() + 1800; // 30 minutes
-        let salt = generate_salt();
-        let pass_hash = hash_password_salted(p_clean, &salt);
+        let code = credentials::challenge()?;
+        let expires = Self::now_secs() + 600; // 10 minutes
+        let pass_hash = credentials::hash_secret(p_clean)?;
 
         let account = UserAccount {
             username: u_clean.clone(),
             email: e_clean.clone(),
-            salt,
             password_hash: pass_hash,
             is_verified: false,
-            verification_code: code.clone(),
+            verification_code: credentials::hash_secret(&code)?,
+            failed_attempts: 0,
             verification_expires: expires,
             is_admin: false,
             created_at: Self::now_secs(),
@@ -396,17 +254,22 @@ impl AuthRegistry {
             .users
             .get_mut(&e_clean)
             .ok_or(GrafanaError::PeerNotFound)?;
-        if user.is_admin
-            || user.is_verified
-            || c_clean.is_empty()
-            || user.verification_code != c_clean
-        {
+        if user.is_admin || user.is_verified || user.failed_attempts >= 5 {
             return Err(GrafanaError::InvalidParam);
         }
         if now >= user.verification_expires {
             return Err(GrafanaError::Timeout);
         }
-
+        if c_clean.len() != 6
+            || !c_clean.bytes().all(|c| c.is_ascii_digit())
+            || !credentials::verify_secret(c_clean, &user.verification_code)
+        {
+            user.failed_attempts += 1;
+            self.save_to_disk().map_err(|_| GrafanaError::Io)?;
+            return Err(GrafanaError::InvalidParam);
+        }
+        let token = credentials::session_token()?;
+        user.failed_attempts = 0;
         let previous = user.clone();
         user.is_verified = true;
         user.verification_code.clear();
@@ -416,7 +279,7 @@ impl AuthRegistry {
             self.users.insert(e_clean, previous);
             return Err(GrafanaError::Io);
         }
-        let (token, _) = self.create_session(&e_clean);
+        self.create_session(&e_clean, &token);
         Ok((token, verified))
     }
 
@@ -439,14 +302,9 @@ impl AuthRegistry {
 
         let user = self.users.get(&email).ok_or(GrafanaError::PeerNotFound)?;
 
-        let valid = if user.salt.is_empty() {
-            // Legacy unsalted fallback for initial admin accounts
-            user.password_hash == sha256_hex(password.trim().as_bytes())
-        } else {
-            user.password_hash == hash_password_salted(password.trim(), &user.salt)
-        };
-
-        if !valid {
+        if !credentials::password_allowed(password)
+            || !credentials::verify_secret(password, &user.password_hash)
+        {
             return Err(GrafanaError::PermissionDenied);
         }
 
@@ -455,13 +313,14 @@ impl AuthRegistry {
         }
 
         let user_clone = user.clone();
-        let (token, _) = self.create_session(&email);
+        let token = credentials::session_token()?;
+        self.create_session(&email, &token);
 
         Ok((token, user_clone))
     }
 
     pub fn get_user_by_token(&self, token: &str) -> Option<UserAccount> {
-        let session = self.sessions.get(token.trim())?;
+        let session = self.sessions.get(&credentials::digest(token.trim()))?;
         if session.expires_at <= Self::now_secs() {
             return None;
         }
@@ -469,12 +328,12 @@ impl AuthRegistry {
     }
 
     pub fn session_expires_at(&self, token: &str) -> Option<u64> {
-        let session = self.sessions.get(token.trim())?;
+        let session = self.sessions.get(&credentials::digest(token.trim()))?;
         (session.expires_at > Self::now_secs()).then_some(session.expires_at)
     }
 
     pub fn logout(&mut self, token: &str) {
-        self.sessions.remove(token.trim());
+        self.sessions.remove(&credentials::digest(token.trim()));
     }
 
     /// Update voluntary cloud sync preference & backup payload for `filefran.safespaceshub.com`.
@@ -597,8 +456,9 @@ impl AuthRegistry {
             let name = user.username.trim().to_lowercase();
             if email.is_empty()
                 || name.is_empty()
-                || user.salt.is_empty()
-                || user.password_hash.is_empty()
+                || !credentials::valid_format(&user.password_hash)
+                || user.failed_attempts > 5
+                || (!user.is_verified && !credentials::valid_format(&user.verification_code))
                 || (user.is_admin && !user.is_verified)
                 || (user.is_verified
                     && (!user.verification_code.is_empty() || user.verification_expires != 0))
@@ -620,16 +480,49 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_sha256_vector() {
-        // Standard NIST test vectors
-        assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            sha256_hex(b"hello"),
-            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
-        );
+    fn credential_policy_and_session_revocation() {
+        let mut reg = AuthRegistry::with_vault_path(None).unwrap();
+        assert!(reg
+            .register("tiny", "tiny@example.invalid", "short-pass")
+            .is_err());
+        let password = "  synthetic passphrase  ";
+        let (email, code) = reg
+            .register("north", "north@example.invalid", password)
+            .unwrap();
+        assert!(reg.users[&email].password_hash.starts_with("$argon2id$"));
+        assert_ne!(reg.users[&email].verification_code, code);
+        let (first, _) = reg.verify_email(&email, &code).unwrap();
+        assert!(reg.login(&email, password.trim()).is_err());
+        let (second, _) = reg.login(&email, password).unwrap();
+        assert_ne!(first, second);
+        reg.logout(&first);
+        assert!(reg.get_user_by_token(&first).is_none());
+        assert!(reg.get_user_by_token(&second).is_some());
+    }
+
+    #[test]
+    fn challenge_attempt_limit_survives_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.json").to_str().unwrap().to_owned();
+        let mut reg = AuthRegistry::with_vault_path(Some(path.clone())).unwrap();
+        let (email, code) = reg
+            .register(
+                "member",
+                "challenge@example.invalid",
+                "test only passphrase",
+            )
+            .unwrap();
+        let wrong = if code.starts_with('0') {
+            "1".repeat(6)
+        } else {
+            "0".repeat(6)
+        };
+        for _ in 0..5 {
+            assert!(reg.verify_email(&email, &wrong).is_err());
+        }
+        let mut reloaded = AuthRegistry::with_vault_path(Some(path)).unwrap();
+        assert!(reloaded.verify_email(&email, &code).is_err());
+        assert!(reloaded.sessions.is_empty());
     }
 
     #[test]
@@ -722,23 +615,25 @@ mod tests {
 
         // 1. Register
         let (email, code) = reg
-            .register("testuser", "test@domain.com", "secret123")
+            .register("testuser", "test@domain.com", "synthetic test passphrase")
             .unwrap();
         assert_eq!(email, "test@domain.com");
         assert_eq!(code.len(), 6);
 
         // 2. Login before verify must fail
-        let err = reg.login("testuser", "secret123").unwrap_err();
+        let err = reg
+            .login("testuser", "synthetic test passphrase")
+            .unwrap_err();
         assert_eq!(err, GrafanaError::ConsensusRejected);
 
         // 3. Verify
         let (token, user) = reg.verify_email("test@domain.com", &code).unwrap();
         assert!(token.starts_with("tok_"));
         assert!(user.is_verified);
-        assert!(!user.salt.is_empty());
+        assert!(credentials::valid_format(&user.password_hash));
 
         // 4. Login succeeds after verification
-        let (tok2, _) = reg.login("testuser", "secret123").unwrap();
+        let (tok2, _) = reg.login("testuser", "synthetic test passphrase").unwrap();
         assert!(tok2.starts_with("tok_"));
 
         // 5. Cloud sync opt-in test
@@ -760,7 +655,7 @@ mod tests {
             .register(
                 "persistent_user",
                 "persist@safespaceshub.com",
-                "MyPassword99",
+                "synthetic test passphrase",
             )
             .unwrap();
         reg1.verify_email("persist@safespaceshub.com", &code)
@@ -777,7 +672,9 @@ mod tests {
         let mut reg2 = AuthRegistry::with_vault_path(Some(test_vault_path.clone())).unwrap();
 
         // 3. Verify user was restored from disk and can log in with salted password
-        let (token, user) = reg2.login("persistent_user", "MyPassword99").unwrap();
+        let (token, user) = reg2
+            .login("persistent_user", "synthetic test passphrase")
+            .unwrap();
         assert_eq!(user.email, "persist@safespaceshub.com");
         assert!(user.is_verified);
         assert!(user.allow_cloud_sync);

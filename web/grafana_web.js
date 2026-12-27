@@ -1826,7 +1826,7 @@ class GrafanaWebClient {
     const btnSubmit = document.getElementById('btn-submit-login');
 
     const identifier = (idElem ? idElem.value : '').trim();
-    const password = (passElem ? passElem.value : '').trim();
+    const password = passElem ? passElem.value : '';
 
     if (!identifier || !password) {
       if (statusElem) statusElem.textContent = 'Please enter both identifier and password.';
@@ -1881,14 +1881,14 @@ class GrafanaWebClient {
 
     const username = (userElem ? userElem.value : '').trim();
     const email = (emailElem ? emailElem.value : '').trim();
-    const password = (passElem ? passElem.value : '').trim();
+    const password = passElem ? passElem.value : '';
 
     if (!username || !email || !password) {
       if (statusElem) statusElem.textContent = 'Please fill out username, email, and password.';
       return;
     }
-    if (password.length < 6) {
-      if (statusElem) statusElem.textContent = 'Password must be at least 6 characters.';
+    if (Array.from(password).length < 15 || new TextEncoder().encode(password).length > 1024 || !password.trim()) {
+      if (statusElem) statusElem.textContent = 'Use at least 15 characters and no more than 1024 bytes.';
       return;
     }
 

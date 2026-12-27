@@ -6,4 +6,4 @@ The history rewrite is finished. Never repeat it or mirror-push an old clone. Ke
 
 Run python -m unittest discover -s scripts, python scripts/check_sensitive.py --history, cargo fmt --check, cargo clippy --locked --all-targets -- -D warnings and cargo test --locked --all-targets. Use the GNU Windows toolchain when MSVC is unavailable. Check the actual PR head and merged main CI. Never log secrets or raw scanner matches.
 
-Check the PostgreSQL CI result and [database contract](DATABASE.md). Next implement Argon2id and opaque session primitives behind typed interfaces, then exercise SQLx transactions and revocation against the disposable cluster. The application still uses the legacy test store.
+Read the [database contract](DATABASE.md) and verify the credential PR checks. Next integrate SQLx transactions, reset and revocation with the disposable PostgreSQL cluster. The version 3 test store, browser bearer tokens, manual HTTP parser and unbounded login paths remain isolated. Do not expose these to real users.

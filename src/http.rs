@@ -766,7 +766,7 @@ impl EmbeddedHttpServer {
                         Self::send_response(stream, "200 OK", "application/json", json.as_bytes());
                     }
                     Err(_) => {
-                        Self::send_response(stream, "400 Bad Request", "application/json", b"{\"success\":false,\"error\":\"Username or email is already registered, or password too short (min 6 characters).\"}");
+                        Self::send_response(stream, "400 Bad Request", "application/json", b"{\"success\":false,\"error\":\"Username or email is already registered, or invalid password (15 characters minimum, 1024 bytes maximum).\"}");
                     }
                 }
             }
