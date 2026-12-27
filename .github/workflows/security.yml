@@ -1,5 +1,5 @@
 name: Sensitive data checks
-on: [pull_request, push, workflow_dispatch]
+on: [pull_request, push, workflow_dispatch, workflow_call]
 permissions:
   contents: read
 jobs:
@@ -12,8 +12,8 @@ jobs:
           persist-credentials: false
       - name: Check tracked files
         run: |
-          python3 scripts/test_sensitive.py
-          python3 scripts/check_sensitive.py
+          python3 -m unittest discover -s scripts
+          python3 scripts/check_sensitive.py --history
       - name: Scan reachable history
         run: |
           cd "$RUNNER_TEMP"
@@ -22,3 +22,18 @@ jobs:
           tar -xzf scanner.tar.gz gitleaks
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=--all
+
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt
+      - run: cargo +1.96.0 fmt --check
+      - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.96.0 test --locked --all-targets

@@ -15,3 +15,13 @@ Next verify CI on the PR, audit released artifacts and complete INCIDENT.md with
 PR #1 passed the push and pull request scans and GitGuardian at 0394b44. The clean checkout passed 26 GNU Windows tests. The local Codex checkpoint still retains the vault outside normal refs. Never mirror-push this checkout. Use a fresh clone for distribution.
 
 Both release installer hashes matched GitHub metadata. Static LZMA inspection found neither the ledger nor its password hashes. Both contain the legacy administrator address and a matching fixed verification value present in the tagged bootstrap source (src/auth.rs lines 208 and 219). Treat these builds as unsafe. One administrator record had backup data and sync enabled. No transfer is established. Check destination logs and revoke challenges before any reuse. Preserve the existing local auth edits separately from this PR.
+
+## Stage 0 containment follow-up
+
+PR #1 merged at 2f6ee76. Work continues in the security/incident-containment worktree under target/containment. The original checkout has separate uncommitted edits. Do not overwrite them or push from its older branch.
+
+Changed src/auth.rs to remove the default administrator challenge and automatic sync opt-in. Verification rejects administrators and already verified accounts, consumes the challenge and saves before issuing a session. No schema change. Existing ledgers, sessions, deployments and backups still require manual containment. Do not roll back to the legacy bootstrap build.
+
+Added scripts/test_repository_guard.py and extended scripts/check_sensitive.py plus security and release workflows. Scan index by default, add --history for complete branch and tag coverage. Shallow history and blobs over 32 MiB fail closed. Historical path exceptions apply only to the exact original objects in f5ddcce. The WAV matches synthetic samples, the recording matches the original C banner and the ZIP is a compiler archive. No file type is exempt from account-field checks.
+
+Verified both retained GitHub Actions ZIP digests and their sole installer payloads against the releases. GitHub reported zero Actions caches, deployments, environments and repository Actions secrets. This inventory cannot establish off-platform use. Local Docker daemon unavailable. Three new history checks and two verification tests failed before fixes. After fixes six Python tests, branch/tag scan, 28 Windows GNU Rust tests, formatting and strict Clippy passed. No services deployed or retired. Next verify CI and obtain deployment-side evidence per INCIDENT.md.

@@ -216,15 +216,13 @@ impl AuthRegistry {
                         salt,
                         password_hash: pass_hash,
                         is_verified: true,
-                        verification_code: "000000".to_string(),
-                        verification_expires: u64::MAX,
+                        verification_code: String::new(),
+                        verification_expires: 0,
                         is_admin: true,
                         created_at: Self::now_secs(),
-                        allow_cloud_sync: true,
-                        sync_destination: "https://filefran.safespaceshub.com".to_string(),
-                        backup_data: Some(
-                            r#"{"source":"initial_admin","opt_in":true}"#.to_string(),
-                        ),
+                        allow_cloud_sync: false,
+                        sync_destination: String::new(),
+                        backup_data: None,
                         last_sync_at: Self::now_secs(),
                     };
 
@@ -357,25 +355,32 @@ impl AuthRegistry {
         let c_clean = code.trim();
         let now = Self::now_secs();
 
-        let user_clone = {
-            let user = self
-                .users
-                .get_mut(&e_clean)
-                .ok_or(GrafanaError::PeerNotFound)?;
-            if user.verification_code != c_clean {
-                return Err(GrafanaError::InvalidParam);
-            }
-            if now > user.verification_expires {
-                return Err(GrafanaError::Timeout);
-            }
-            user.is_verified = true;
-            user.clone()
-        };
+        let user = self
+            .users
+            .get_mut(&e_clean)
+            .ok_or(GrafanaError::PeerNotFound)?;
+        if user.is_admin
+            || user.is_verified
+            || c_clean.is_empty()
+            || user.verification_code != c_clean
+        {
+            return Err(GrafanaError::InvalidParam);
+        }
+        if now >= user.verification_expires {
+            return Err(GrafanaError::Timeout);
+        }
 
+        let previous = user.clone();
+        user.is_verified = true;
+        user.verification_code.clear();
+        user.verification_expires = 0;
+        let verified = user.clone();
+        if self.save_to_disk().is_err() {
+            self.users.insert(e_clean, previous);
+            return Err(GrafanaError::Io);
+        }
         let (token, _) = self.create_session(&e_clean);
-        let _ = self.save_to_disk();
-
-        Ok((token, user_clone))
+        Ok((token, verified))
     }
 
     /// Login via username or email + password. Returns session token if verified.
@@ -807,6 +812,46 @@ mod tests {
             sha256_hex(b"hello"),
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
         );
+    }
+
+    #[test]
+    fn verification_is_single_use_and_never_authenticates_a_verified_account() {
+        let mut reg = AuthRegistry::with_vault_path(None);
+        let (email, code) = reg
+            .register(
+                "participant",
+                "participant@example.invalid",
+                "synthetic-test-only",
+            )
+            .unwrap();
+        let account = reg.users.get_mut(&email).unwrap();
+        account.is_admin = true;
+        assert!(reg.verify_email(&email, &code).is_err());
+        reg.users.get_mut(&email).unwrap().is_admin = false;
+        let (_, user) = reg.verify_email(&email, &code).unwrap();
+        assert!(user.verification_code.is_empty());
+        assert_eq!(user.verification_expires, 0);
+        // Simulate a verified record restored from an older build.
+        let stored = reg.users.get_mut(&email).unwrap();
+        stored.verification_code = code.clone();
+        stored.verification_expires = u64::MAX;
+        assert!(reg.verify_email(&email, &code).is_err());
+        assert_eq!(reg.sessions.len(), 1);
+    }
+
+    #[test]
+    fn verification_requires_durable_commit() {
+        let mut reg = AuthRegistry::with_vault_path(None);
+        let (email, code) = reg
+            .register("member", "member@example.invalid", "synthetic-test-only")
+            .unwrap();
+        reg.vault_path = Some("Cargo.toml/impossible.json".into());
+        assert!(matches!(
+            reg.verify_email(&email, &code),
+            Err(GrafanaError::Io)
+        ));
+        assert!(reg.sessions.is_empty());
+        assert!(!reg.users[&email].is_verified);
     }
 
     #[test]
