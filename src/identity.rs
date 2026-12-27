@@ -407,4 +407,114 @@ impl Identity {
         tx.commit().await?;
         Ok(())
     }
+
+    /// Issue a single-use, email-bound organization enrollment invitation.
+    /// Only an active organization administrator may issue enrollment invitations.
+    /// Deliver the returned token strictly out-of-band; never include it in API responses.
+    pub async fn issue_enrollment_invite(
+        &self,
+        org: Uuid,
+        actor_token: &str,
+        email: &str,
+        administrator: bool,
+    ) -> Result<String> {
+        let address = normalize(email)?;
+        let mut tx = self.scoped(org).await?;
+        let actor = Self::principal(&mut tx, org, actor_token).await?;
+        if !actor.administrator {
+            return Err(IdentityError::Denied);
+        }
+        sqlx::query(
+            "UPDATE meet.enrollment_invitations SET revoked_at=clock_timestamp()
+            WHERE org_id=$1 AND email=$2 AND consumed_at IS NULL AND revoked_at IS NULL",
+        )
+        .bind(org)
+        .bind(&address)
+        .execute(&mut *tx)
+        .await?;
+        let token = secret()?;
+        let role = if administrator {
+            "administrator"
+        } else {
+            "member"
+        };
+        let invitation_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO meet.enrollment_invitations(org_id,issued_by,email,role,token_digest,expires_at)
+            VALUES ($1,$2,$3,$4::meet.org_role,$5,now()+interval '24 hours')
+            RETURNING invitation_id",
+        )
+        .bind(org)
+        .bind(actor.user_id)
+        .bind(&address)
+        .bind(role)
+        .bind(credentials::digest(&token).to_vec())
+        .fetch_one(&mut *tx)
+        .await?;
+        Self::event(
+            &mut tx,
+            org,
+            Some(actor.user_id),
+            invitation_id,
+            "identity.enrollment_invited",
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(token)
+    }
+
+    /// Atomically redeem a single-use enrollment invitation to create a user and membership.
+    /// Returns a verification challenge token for out-of-band delivery.
+    pub async fn redeem_enrollment_invite(
+        &self,
+        org: Uuid,
+        invite_token: &str,
+        email: &str,
+        password: &str,
+    ) -> Result<String> {
+        let address = normalize(email)?;
+        let phc = self.password(password).await?;
+        let mut tx = self.scoped(org).await?;
+        let role: String = sqlx::query_scalar(
+            "UPDATE meet.enrollment_invitations SET consumed_at=clock_timestamp()
+            WHERE org_id=$1 AND token_digest=$2 AND email=$3
+            AND consumed_at IS NULL AND revoked_at IS NULL
+            AND expires_at > clock_timestamp()
+            RETURNING role::text",
+        )
+        .bind(org)
+        .bind(credentials::digest(invite_token).to_vec())
+        .bind(&address)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        let user: Uuid = sqlx::query_scalar(
+            "INSERT INTO meet.users(org_id,email,password_phc)
+            VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING user_id",
+        )
+        .bind(org)
+        .bind(&address)
+        .bind(phc)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        sqlx::query(
+            "INSERT INTO meet.memberships(org_id,user_id,role) VALUES ($1,$2,$3::meet.org_role)",
+        )
+        .bind(org)
+        .bind(user)
+        .bind(role)
+        .execute(&mut *tx)
+        .await?;
+        let challenge = Self::issue(&mut tx, org, user, "verify").await?;
+        Self::event(
+            &mut tx,
+            org,
+            Some(user),
+            user,
+            "identity.enrolled_by_invite",
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(challenge)
+    }
 }

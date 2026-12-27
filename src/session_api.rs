@@ -77,6 +77,27 @@ struct Login {
     password: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Register {
+    invite_token: String,
+    email: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Verify {
+    token: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResetConfirm {
+    token: String,
+    password: String,
+}
+
 #[derive(Serialize)]
 struct Profile {
     user_id: String,
@@ -173,6 +194,65 @@ async fn logout(State(ctx): State<Context>, headers: HeaderMap) -> Response {
     }
 }
 
+async fn register(
+    State(ctx): State<Context>,
+    body: Result<Json<Register>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    if !ctx.permit(Some(&input.email)) {
+        return reject(StatusCode::TOO_MANY_REQUESTS);
+    }
+    match ctx
+        .identity
+        .redeem_enrollment_invite(
+            ctx.tenant,
+            &input.invite_token,
+            &input.email,
+            &input.password,
+        )
+        .await
+    {
+        // Never return the verification challenge in the HTTP response.
+        Ok(_challenge) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn verify(
+    State(ctx): State<Context>,
+    body: Result<Json<Verify>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx.identity.verify(ctx.tenant, &input.token).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failure(err),
+    }
+}
+
+async fn reset_confirm(
+    State(ctx): State<Context>,
+    body: Result<Json<ResetConfirm>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Json(input) = match body {
+        Ok(value) => value,
+        Err(error) => return reject(error.status()),
+    };
+    match ctx
+        .identity
+        .reset(ctx.tenant, &input.token, &input.password)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failure(err),
+    }
+}
+
 async fn handle(ctx: Context, req: Request, next: Next) -> Response {
     if req.uri().query().is_some() || req.headers().contains_key(header::AUTHORIZATION) {
         return reject(StatusCode::BAD_REQUEST);
@@ -236,6 +316,9 @@ pub fn router(identity: Arc<Identity>, tenant: Uuid, origin: &str) -> Result<Rou
     Ok(Router::new()
         .route("/api/health", get(|| async { StatusCode::NO_CONTENT }))
         .route("/api/auth/login", post(login))
+        .route("/api/auth/register", post(register))
+        .route("/api/auth/verify", post(verify))
+        .route("/api/auth/reset/confirm", post(reset_confirm))
         .route("/api/auth/me", get(me))
         .route("/api/auth/logout", post(logout))
         .fallback(|| async { reject(StatusCode::NOT_FOUND) })
