@@ -510,6 +510,45 @@ async fn retired() -> Response {
     reject(StatusCode::GONE)
 }
 
+async fn openapi_spec(State(ctx): State<Context>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    match ctx.identity.resolve(ctx.tenant, token).await {
+        Ok(p) if p.administrator => Json(serde_json::json!({
+            "openapi": "3.1.0",
+            "info": {
+                "title": "Sovereign Meet API",
+                "version": crate::VERSION,
+            },
+            "paths": {
+                "/api/health": {"get": {"summary": "Liveness probe"}},
+                "/api/openapi.json": {"get": {"summary": "Administrator OpenAPI contract"}},
+                "/api/auth/register": {"post": {"summary": "Redeem enrollment invitation"}},
+                "/api/auth/verify": {"post": {"summary": "Verify account challenge"}},
+                "/api/auth/reset/confirm": {"post": {"summary": "Confirm password reset"}},
+                "/api/auth/login": {"post": {"summary": "Create cookie session"}},
+                "/api/auth/me": {"get": {"summary": "Current principal"}},
+                "/api/auth/logout": {"post": {"summary": "Revoke cookie session"}},
+                "/api/meetings": {"post": {"summary": "Create meeting"}},
+                "/api/peers/join": {"post": {"summary": "Request lobby entry"}},
+                "/api/peers/admit": {"post": {"summary": "Admit pending participant"}},
+                "/api/peers/leave": {"post": {"summary": "Leave meeting"}},
+                "/api/consensus/request": {"post": {"summary": "Open recording consent ballot"}},
+                "/api/consensus/vote": {"post": {"summary": "Cast recording consent vote"}},
+                "/api/consensus/revoke": {"post": {"summary": "Revoke recording consent"}},
+                "/api/meetings/{meeting_id}/consensus/status": {"get": {"summary": "Honest recording consent state"}},
+                "/api/meetings/{meeting_id}/media-token": {"post": {"summary": "Issue short-lived LiveKit SFU token"}},
+                "/api/meetings/{meeting_id}/recordings/start": {"post": {"summary": "Start consent-gated recording"}},
+                "/api/meetings/{meeting_id}/recordings/stop": {"post": {"summary": "Stop active recording"}}
+            }
+        }))
+        .into_response(),
+        Ok(_) => reject(StatusCode::FORBIDDEN),
+        Err(err) => failure(err),
+    }
+}
+
 async fn media_token(
     State(ctx): State<Context>,
     headers: HeaderMap,
@@ -695,6 +734,7 @@ pub fn router_with_media(
     };
     Ok(Router::new()
         .route("/api/health", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/api/openapi.json", get(openapi_spec))
         .route("/api/auth/login", post(login))
         .route("/api/auth/register", post(register))
         .route("/api/auth/verify", post(verify))

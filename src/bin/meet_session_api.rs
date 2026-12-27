@@ -1,5 +1,5 @@
 //! Transitional same-origin session API. TLS terminates at the local proxy.
-use grafana::{identity::Identity, session_api};
+use grafana::{identity::Identity, livekit::LiveKitConfig, session_api};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
     types::Uuid,
@@ -58,7 +58,19 @@ async fn run() -> Result<(), &'static str> {
     let identity = Identity::new(pool.clone())
         .await
         .map_err(|_| "unsafe or unavailable database role")?;
-    let app = session_api::router(Arc::new(identity), tenant, &origin)?;
+    let livekit = match env::var("LIVEKIT_URL").ok().filter(|v| !v.is_empty()) {
+        Some(url) => {
+            let key = required("LIVEKIT_API_KEY")?;
+            let secret = required("LIVEKIT_API_SECRET")?;
+            let ttl = env::var("LIVEKIT_TTL_SECS")
+                .unwrap_or_else(|_| "600".into())
+                .parse::<u64>()
+                .map_err(|_| "invalid LIVEKIT_TTL_SECS")?;
+            Some(LiveKitConfig::new(url, key, secret, ttl)?)
+        }
+        None => None,
+    };
+    let app = session_api::router_with_media(Arc::new(identity), tenant, &origin, livekit)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .await
         .map_err(|_| "loopback bind failed")?;

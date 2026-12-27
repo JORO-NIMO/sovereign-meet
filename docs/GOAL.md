@@ -83,3 +83,7 @@ PR #13 merged at bf9232c after all web, PostgreSQL 16, Linux, Windows and securi
 ## Stage 6 & 7A — Private AI worker & release-readiness gates
 
 PR #14 squash-merged at f46541d after all PostgreSQL 16, Linux, Windows, web and scan checks passed. Added `ai-worker/worker.py` and `ai-worker/test_worker.py` (offline-only ONNX Runtime orchestration, fail-closed org/consent/E2EE policy gates, strict separation of source transcripts from clearly labelled machine translations, and speaker-reviewed benchmark gating for English, Luganda, Runyankole-Rukiga, Acholi, Ateso, Lusoga, and Swahili), wired `ai-worker` tests into `.github/workflows/security.yml`, and added `docs/PRIVATE_AI.md` and `docs/RELEASE_READINESS.md`. Production release remains gated on Stage 0 external incident closure and Stage 7 live-media, offline-install, and independent security drills.
+
+## Sovereign runtime wiring, OpenAPI contract and non-root packaging
+
+PR #15 merged at c0bad34 after all scan, web, PostgreSQL 16, Linux, Windows and GitGuardian checks passed. Wired optional `LIVEKIT_URL`/`LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET`/`LIVEKIT_TTL_SECS` into `src/bin/meet_session_api.rs` (fail-closed startup validation), added administrator-only `GET /api/openapi.json` in `src/session_api.rs`, added multi-stage non-root `deploy/Dockerfile.sovereign` (`USER 10001:10001`), `deploy/Caddyfile` (HSTS + stripped forwarded headers), and `scripts/test_deploy_configs.py`.

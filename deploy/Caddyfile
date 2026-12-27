@@ -1,0 +1,26 @@
+# Sovereign Meet — Reverse Proxy & TLS Termination (Caddy)
+# Replace meet.example.invalid with your organisation's internal or public FQDN.
+
+meet.example.invalid {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=63072000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8081 {
+            header_up -X-Forwarded-For
+            header_up -X-Forwarded-Host
+        }
+    }
+
+    handle {
+        root * /srv/web
+        try_files {path} /index.html
+        file_server
+    }
+}
