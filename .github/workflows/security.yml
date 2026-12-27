@@ -13,6 +13,7 @@ jobs:
       - name: Check tracked files
         run: |
           python3 -m unittest discover -s scripts
+          python3 -m unittest discover -s ai-worker
           python3 scripts/check_sensitive.py --history
       - name: Scan reachable history
         run: |
