@@ -19,6 +19,15 @@ Send same-origin credentials. The service rejects query strings and Authorizatio
 | POST /api/auth/login | application/json object with email and password only | 204 and a Secure, HttpOnly, SameSite=Strict host-only session cookie |
 | GET /api/auth/me | Session cookie | 200 with user_id and administrator |
 | POST /api/auth/logout | Session cookie | 204 after revocation and cookie removal |
+| POST /api/meetings | Session cookie | 201 with meeting_id (host admitted as moderator) |
+| POST /api/peers/join | Session cookie + meeting_id | 204 (pending lobby entry) |
+| POST /api/peers/admit | Session cookie (host/mod) + meeting_id, user_id | 200 with roster_revision (closes open consent ballots) |
+| POST /api/peers/leave | Session cookie + meeting_id | 200 with roster_revision (closes open consent ballots) |
+| POST /api/consensus/request | Session cookie (host, org recording_enabled) + meeting_id | 201 with ballot_id |
+| POST /api/consensus/vote | Session cookie (eligible voter) + meeting_id, ballot_id, approved | 204 (duplicate votes rejected; veto closes ballot) |
+| POST /api/consensus/revoke | Session cookie (voter) + meeting_id, ballot_id | 204 (revokes vote and closes ballot) |
+| GET /api/meetings/{meeting_id}/consensus/status | Session cookie (admitted participant) | 200 with honest consent status (no anti-capture claims) |
+| RETIRED /api/anticapture/status, /api/quit, /api/cloud/* | Any | 410 Gone |
 
 A missing session returns 401. Disallowed browser origin or missing mutation header returns 403. Oversized login JSON returns 413. The process admits 32 concurrent requests and 600 non-health requests per minute, including at most five login attempts per normalised address. A limit returns 429 or 503. Database failures return 503. The handler deadline is ten seconds. These are single-process limits. Add coordinated quotas before horizontal deployment.
 

@@ -67,13 +67,18 @@ def main() -> None:
             setup = f"""CREATE ROLE meet_runtime LOGIN PASSWORD '{runtime_secret}' NOSUPERUSER NOBYPASSRLS;
                 GRANT USAGE ON SCHEMA meet TO meet_runtime;
                 GRANT SELECT ON meet.organizations, meet.users, meet.memberships,
-                    meet.challenges, meet.sessions, meet.enrollment_invitations TO meet_runtime;
+                    meet.challenges, meet.sessions, meet.enrollment_invitations,
+                    meet.meetings, meet.participants, meet.ballots,
+                    meet.ballot_voters, meet.consent_decisions TO meet_runtime;
                 GRANT UPDATE (name) ON meet.organizations TO meet_runtime;
                 GRANT UPDATE (revoked_at) ON meet.memberships TO meet_runtime;
                 GRANT INSERT (org_id,user_id,role) ON meet.memberships TO meet_runtime;
                 GRANT INSERT, UPDATE ON meet.users, meet.challenges, meet.sessions,
-                    meet.enrollment_invitations TO meet_runtime;
-                GRANT INSERT ON meet.audit_events TO meet_runtime;
+                    meet.enrollment_invitations, meet.meetings, meet.participants,
+                    meet.ballots, meet.consent_decisions TO meet_runtime;
+                GRANT INSERT ON meet.ballot_voters, meet.audit_events TO meet_runtime;
+                UPDATE meet.organizations SET recording_enabled = true
+                    WHERE org_id = '10000000-0000-4000-8000-000000000001';
                 UPDATE meet.users SET verified_at = now()
                     WHERE org_id = '10000000-0000-4000-8000-000000000001'
                     AND user_id = '10000000-0000-4000-8000-000000000001';
@@ -96,6 +101,9 @@ def main() -> None:
             subprocess.run(["cargo", "test", "--locked", "--features", "identity",
                             "--test", "identity", "--", "--ignored", "--exact", "identity_lifecycle"],
                            env=identity_env, cwd=ROOT, check=True, timeout=600)
+            subprocess.run(["cargo", "test", "--locked", "--features", "identity",
+                            "--test", "meetings", "--", "--ignored", "--exact", "meetings_consent_lifecycle"],
+                           env=identity_env, cwd=ROOT, check=True, timeout=600)
             subprocess.run(["cargo", "test", "--locked", "--features", "session-api",
                             "--test", "session_http", "--", "--ignored", "--exact", "session_http_contract"],
                            env=identity_env, cwd=ROOT, check=True, timeout=600)
@@ -103,7 +111,7 @@ def main() -> None:
             run("pg_dump", "-Fc", "-f", snapshot, "postgres")
             run("createdb", "restored")
             run("pg_restore", "--exit-on-error", "-d", "restored", snapshot)
-            sql("-d", "restored", "-c", "DO $$ BEGIN IF (SELECT count(*) FROM meet.organizations) <> 2 OR (SELECT count(*) FROM meet.consent_decisions) <> 1 THEN RAISE EXCEPTION 'restore mismatch'; END IF; END $$;")
+            sql("-d", "restored", "-c", "DO $$ BEGIN IF (SELECT count(*) FROM meet.organizations) <> 2 OR (SELECT count(*) FROM meet.consent_decisions) <> 4 THEN RAISE EXCEPTION 'restore mismatch'; END IF; END $$;")
             print("Fresh migration, rollback, tenant checks and restore passed.")
         finally:
             if (data / "postmaster.pid").exists():
