@@ -56,6 +56,27 @@ def main() -> None:
             sql("-f", down)
             sql("-f", up)
             sql("-f", "tests/foundation.sql")
+            runtime_secret = secrets.token_hex(32)
+            # Pass the generated role credential only over stdin, never command arguments.
+            setup = f"""CREATE ROLE meet_runtime LOGIN PASSWORD '{runtime_secret}' NOSUPERUSER NOBYPASSRLS;
+                GRANT USAGE ON SCHEMA meet TO meet_runtime;
+                GRANT SELECT ON meet.organizations, meet.users, meet.memberships,
+                    meet.challenges, meet.sessions TO meet_runtime;
+                GRANT UPDATE (name) ON meet.organizations TO meet_runtime;
+                GRANT UPDATE (revoked_at) ON meet.memberships TO meet_runtime;
+                GRANT INSERT (org_id,user_id) ON meet.memberships TO meet_runtime;
+                GRANT INSERT, UPDATE ON meet.users, meet.challenges, meet.sessions TO meet_runtime;
+                GRANT INSERT ON meet.audit_events TO meet_runtime;"""
+            client = binaries / ("psql.exe" if os.name == "nt" else "psql")
+            subprocess.run([str(client), "-X", "-1", "-v", "ON_ERROR_STOP=1"],
+                           input=setup, text=True, env=env, check=True, timeout=30)
+            identity_env = {key: value for key, value in env.items() if not key.startswith("PG")}
+            identity_env["MEET_FIXTURE_DATABASE"] = (
+                f"postgres://meet_runtime:{runtime_secret}@127.0.0.1:{port}/postgres?sslmode=disable"
+            )
+            subprocess.run(["cargo", "test", "--locked", "--features", "identity",
+                            "--test", "identity", "--", "--ignored", "--exact", "identity_lifecycle"],
+                           env=identity_env, cwd=ROOT, check=True, timeout=600)
             snapshot = str(base / "backup")
             run("pg_dump", "-Fc", "-f", snapshot, "postgres")
             run("createdb", "restored")

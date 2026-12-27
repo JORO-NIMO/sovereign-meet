@@ -7,3 +7,5 @@ The history rewrite is finished. Never repeat it or mirror-push an old clone. Ke
 Run python -m unittest discover -s scripts, python scripts/check_sensitive.py --history, cargo fmt --check, cargo clippy --locked --all-targets -- -D warnings and cargo test --locked --all-targets. Use the GNU Windows toolchain when MSVC is unavailable. Check the actual PR head and merged main CI. Never log secrets or raw scanner matches.
 
 Read the [database contract](DATABASE.md) and verify the credential PR checks. Next integrate SQLx transactions, reset and revocation with the disposable PostgreSQL cluster. The version 3 test store, browser bearer tokens, manual HTTP parser and unbounded login paths remain isolated. Do not expose these to real users.
+
+SQLx identity work is on foundation/sqlx-identity. Confirm all checks including postgres on the actual head before merging. Next connect the tested boundary to a separate Axum entry point with explicit origins, rate limits, secure cookies, CSRF checks and authenticated tenant routing. Never use the legacy application as an identity fallback.
