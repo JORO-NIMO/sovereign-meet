@@ -53,3 +53,9 @@ PR #6 merged at c263f49 after [credential checks](https://github.com/JORO-NIMO/s
 PR #7 merged at 057d730. The [dedicated database job](https://github.com/JORO-NIMO/sovereign-meet/actions/runs/52096514593/job/161087294367) executed identity_lifecycle successfully, including the concurrent reset test. Merged-main Ubuntu, Windows, PostgreSQL and scanner checks passed. Local MinGW lacks cc1, so use the actual native CI builds for TLS features.
 
 Added src/session_api.rs, src/bin/meet_session_api.rs, tests/session_http.rs and SESSION_API.md. Updated Cargo, lib.rs and the database harness to exercise a separate Axum cookie boundary with real PostgreSQL. No migration or browser cutover. The legacy bearer-token path and production release hold remain. Require the PostgreSQL job to exercise session_http_contract and both native builds before merge. Next complete private registration and recovery delivery and migrate browser auth.
+
+## Distribution and session evidence
+
+PR #8 merged at f430b4d. [Database logs](https://github.com/JORO-NIMO/sovereign-meet/actions/runs/52097531199/job/161090568133) confirmed both identity_lifecycle and session_http_contract ran and passed with migration, rollback and restore. [Merged main](https://github.com/JORO-NIMO/sovereign-meet/actions/runs/52097812021) passed all four jobs. Both vulnerable GitHub releases were made drafts with matching retained installer hashes, unchanged cleaned tags and zero affected entries in the public release listing. Public release and artifact upload steps remain suspended.
+
+Updated the security and packaging workflows to the verified actions/checkout v7.0.1 commit using Node 24, and disabled credential persistence in packaging. No schema or deployment changes. GitHub Support submission remains blocked by the Windows browser runtime. Off-platform operations remain unverified. Never mark the incident closed from these checks alone.
