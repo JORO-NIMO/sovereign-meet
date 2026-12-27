@@ -1,6 +1,7 @@
 //! Single-tenant session routes. Serve only behind the configured same-origin HTTPS proxy.
 use crate::{
     identity::{Identity, IdentityError},
+    livekit::{LiveKitConfig, MediaGrant},
     meetings::Meetings,
 };
 use axum::{
@@ -16,7 +17,7 @@ use sqlx::types::Uuid;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Semaphore;
 
@@ -27,6 +28,7 @@ const WINDOW: Duration = Duration::from_secs(60);
 struct Context {
     identity: Arc<Identity>,
     meetings: Arc<Meetings>,
+    livekit: Option<Arc<LiveKitConfig>>,
     tenant: Uuid,
     origin: HeaderValue,
     limits: Arc<Mutex<Limits>>,
@@ -495,6 +497,57 @@ async fn retired() -> Response {
     reject(StatusCode::GONE)
 }
 
+async fn media_token(
+    State(ctx): State<Context>,
+    headers: HeaderMap,
+    Path(raw_meeting_id): Path<String>,
+) -> Response {
+    let Some(token) = cookie(&headers) else {
+        return reject(StatusCode::UNAUTHORIZED);
+    };
+    let Some(lk) = &ctx.livekit else {
+        return reject(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let meeting_id = match parse_uuid(&raw_meeting_id) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let (user_id, room_admin) = match ctx
+        .meetings
+        .is_admitted(ctx.tenant, token, meeting_id)
+        .await
+    {
+        Ok(admitted) => admitted,
+        Err(err) => return failure(err),
+    };
+    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return reject(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    let org_str = ctx.tenant.to_string();
+    let meeting_str = meeting_id.to_string();
+    let user_str = user_id.to_string();
+    match lk.issue_room_token(
+        &MediaGrant {
+            org_id: &org_str,
+            meeting_id: &meeting_str,
+            user_id: &user_str,
+            can_publish: true,
+            can_subscribe: true,
+            can_publish_data: true,
+            room_admin,
+        },
+        now.as_secs(),
+    ) {
+        Ok(jwt) => Json(serde_json::json!({
+            "url": lk.url(),
+            "token": jwt,
+            "expires_in": lk.ttl_secs(),
+        }))
+        .into_response(),
+        Err(_) => reject(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
 async fn handle(ctx: Context, req: Request, next: Next) -> Response {
     if req.uri().query().is_some() || req.headers().contains_key(header::AUTHORIZATION) {
         return reject(StatusCode::BAD_REQUEST);
@@ -535,6 +588,15 @@ async fn protect(State(ctx): State<Context>, req: Request, next: Next) -> Respon
 }
 
 pub fn router(identity: Arc<Identity>, tenant: Uuid, origin: &str) -> Result<Router, &'static str> {
+    router_with_media(identity, tenant, origin, None)
+}
+
+pub fn router_with_media(
+    identity: Arc<Identity>,
+    tenant: Uuid,
+    origin: &str,
+    livekit: Option<LiveKitConfig>,
+) -> Result<Router, &'static str> {
     let uri = origin.parse::<Uri>().map_err(|_| "invalid origin")?;
     let authority = uri.authority().ok_or("missing authority")?;
     if uri.scheme_str() != Some("https")
@@ -548,6 +610,7 @@ pub fn router(identity: Arc<Identity>, tenant: Uuid, origin: &str) -> Result<Rou
     let ctx = Context {
         identity,
         meetings,
+        livekit: livekit.map(Arc::new),
         tenant,
         origin: HeaderValue::from_str(origin).map_err(|_| "invalid origin")?,
         limits: Arc::new(Mutex::new(Limits {
@@ -576,6 +639,7 @@ pub fn router(identity: Arc<Identity>, tenant: Uuid, origin: &str) -> Result<Rou
             "/api/meetings/{meeting_id}/consensus/status",
             get(consent_status),
         )
+        .route("/api/meetings/{meeting_id}/media-token", post(media_token))
         .route("/api/anticapture/status", get(retired))
         .route("/api/quit", post(retired))
         .route("/api/cloud/sync", post(retired))

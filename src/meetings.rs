@@ -472,4 +472,38 @@ impl Meetings {
             recording_enabled,
         })
     }
+
+    /// Verify that the authenticated principal is an admitted, active participant
+    /// of an active meeting. Returns `(user_id, is_moderator_or_host)`.
+    pub async fn is_admitted(
+        &self,
+        org: Uuid,
+        actor_token: &str,
+        meeting_id: Uuid,
+    ) -> Result<(Uuid, bool)> {
+        let actor = self.identity.resolve(org, actor_token).await?;
+        let (mut tx, _) = self.scoped(org).await?;
+        let host_id: Uuid = sqlx::query_scalar(
+            "SELECT host_id FROM meet.meetings
+            WHERE org_id=$1 AND meeting_id=$2 AND ended_at IS NULL FOR SHARE",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        let moderator: bool = sqlx::query_scalar(
+            "SELECT moderator FROM meet.participants
+            WHERE org_id=$1 AND meeting_id=$2 AND user_id=$3
+            AND admitted_at IS NOT NULL AND left_at IS NULL",
+        )
+        .bind(org)
+        .bind(meeting_id)
+        .bind(actor.user_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(IdentityError::Denied)?;
+        tx.commit().await?;
+        Ok((actor.user_id, moderator || actor.user_id == host_id))
+    }
 }
