@@ -1,4 +1,4 @@
-# Sovereign Meet | legacy conferencing prototype
+# Sovereign Meet - Meet anywhere, on your office setup
 
 **Security incident open. Keep this prototype isolated and use synthetic test data only.** See [incident response](docs/INCIDENT.md) before starting the application. Versions 1.2.0 and 1.2.1 must remain offline. The old UDP relay is experimental and the browser uses peer connections. Production WebRTC forwarding, durable identity and independently verified consent are pending.
 
@@ -6,10 +6,6 @@ The existing grafana executable remains available for development. Cargo.lock pi
 
 ---
 
-## Production Deployments & Domains
-
-- **Live Conference:** [https://grafana.safespaceshub.com](https://grafana.safespaceshub.com)
-- **Dedicated Mail Server (Stalwart SMTP):** `mail.safespaceshub.com:587`
 - **Voluntary Cloud Backup Vault:** [https://filefran.safespaceshub.com](https://filefran.safespaceshub.com)
 - **Safe Spaces AI Innovation Hub Portal:** [https://safespaceshub.com](https://safespaceshub.com)
 
