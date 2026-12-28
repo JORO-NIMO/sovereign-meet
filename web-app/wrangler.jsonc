@@ -8,6 +8,13 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sovereign-meet-online",
+      "database_id": "5da33a02-f6ad-4229-be0b-adff5f03a63f"
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {

@@ -20,8 +20,12 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [backendOffline, setBackendOffline] = useState(false);
   const [authTab, setAuthTab] = useState<AuthTab>("login");
+  const [docsMode, setDocsMode] = useState<"both" | "nontech" | "tech">("both");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [orgName, setOrgName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [generatedInvite, setGeneratedInvite] = useState<string | null>(null);
   const [inviteToken, setInviteToken] = useState("");
   const [meetingIdInput, setMeetingIdInput] = useState("");
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
@@ -66,10 +70,12 @@ export function App() {
         setPassword("");
       } else if (authTab === "register") {
         await api.register(inviteToken.trim(), email, password);
-        setNotice(
-          "Account created. Check your organisation's private verification channel to activate sign-in.",
-        );
+        setNotice("Account created! You can now sign in with your email and passphrase.");
         setAuthTab("login");
+        setPassword("");
+      } else if (authTab === "invite") {
+        const created = await api.bootstrapOrg(orgName.trim(), email, password);
+        setProfile({ user_id: created.user_id, administrator: created.administrator });
         setPassword("");
       }
     } catch (err) {
@@ -239,42 +245,126 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
         </section>
       ) : page === "docs" ? (
         <section className="card">
+          <span className="badge ok">Data Sovereignty · Online &amp; Offline</span>
           <h2>Sovereign Meet Documentation</h2>
-          <ul>
-            <li>
-              <strong>Full Docs Portal:</strong>{" "}
-              <a
-                href="https://sovereign-meet-docs.port-4.workers.dev"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: "var(--accent)" }}
-              >
-                sovereign-meet-docs.port-4.workers.dev
-              </a>{" "}
-              (Technical &amp; Non-Technical guides)
-            </li>
-            <li>
-              <strong>Data Sovereignty &amp; Security:</strong> Argon2id
-              passphrases, Secure HttpOnly SameSite=Strict session cookies,
-              PostgreSQL 16 Row-Level Security (RLS) per organisation, and
-              server-enforced unanimous recording consent.
-            </li>
-            <li>
-              <strong>WebRTC Media:</strong> Self-hosted LiveKit SFU with
-              simulcast, adaptive bitrate (1080p down to audio-priority), and
-              embedded TURN/TLS.
-            </li>
-            <li>
-              <strong>Offline Private AI:</strong> Opt-in local Python + ONNX
-              Runtime worker (disabled by default) supporting English and East
-              African languages (Luganda, Runyankole-Rukiga, Acholi, Ateso,
-              Lusoga, Swahili).
-            </li>
-            <li>
-              <strong>Native Desktop App:</strong> Rust + Tauri v2 installer in{" "}
-              <code>desktop-tauri/</code>.
-            </li>
-          </ul>
+          <p className="muted">
+            Switch between plain-language leadership guides and step-by-step
+            engineering instructions.
+          </p>
+          <div className="row" style={{ marginBottom: "1rem" }}>
+            <button
+              className={docsMode === "both" ? "" : "secondary"}
+              onClick={() => setDocsMode("both")}
+            >
+              All Guides
+            </button>
+            <button
+              className={docsMode === "nontech" ? "" : "secondary"}
+              onClick={() => setDocsMode("nontech")}
+            >
+              Non-Technical Guide
+            </button>
+            <button
+              className={docsMode === "tech" ? "" : "secondary"}
+              onClick={() => setDocsMode("tech")}
+            >
+              Technical &amp; DevOps Guide
+            </button>
+          </div>
+
+          <div className="card" style={{ background: "#ffffff" }}>
+            <h3>1. Why Sovereign Meet?</h3>
+            {docsMode !== "tech" && (
+              <p>
+                <strong>For Leaders &amp; Teams:</strong> Sovereign Meet gives
+                your organisation private video meetings, unanimous recording
+                consent, and optional local AI without sending your
+                conversations to external cloud providers. Use it online at{" "}
+                <code>meet.ugadocs.dev</code> or host it inside your own
+                building—even when public internet is down.
+              </p>
+            )}
+            {docsMode !== "nontech" && (
+              <p className="muted">
+                <strong>For Engineers:</strong> Control plane in Rust (Axum +
+                SQLx + PostgreSQL 16 RLS) or Cloudflare Workers + D1 online,
+                real-time WebRTC via self-hosted LiveKit SFU + Redis + TURN,
+                React 19 + TypeScript + Tauri v2 clients, LiveKit Egress
+                recording, and offline Python + ONNX Runtime AI.
+              </p>
+            )}
+          </div>
+
+          <div className="card" style={{ background: "#ffffff" }}>
+            <h3>2. Accounts, Invite Codes &amp; Data Sovereignty</h3>
+            {docsMode !== "tech" && (
+              <p>
+                <strong>For Teams:</strong> Click{" "}
+                <strong>Create Organisation</strong> to set up your own private
+                workspace as administrator, then generate single-use invite
+                codes for teammates. Teammates redeem their code under{" "}
+                <strong>Create Account (Invite Code)</strong> and sign in
+                securely.
+              </p>
+            )}
+            {docsMode !== "nontech" && (
+              <p className="muted">
+                <strong>For Engineers:</strong> Passphrases (15+ chars) are
+                hashed with Argon2id (onsite Rust) or PBKDF2-SHA256 100k
+                iterations (online Worker). Sessions use OS CSPRNG tokens stored
+                as SHA-256 digests in <code>__Host-meet</code> Secure HttpOnly
+                SameSite=Strict cookies with <code>X-Meet-CSRF: 1</code> on all
+                POST mutations.
+              </p>
+            )}
+          </div>
+
+          <div className="card" style={{ background: "#ffffff" }}>
+            <h3>3. Onsite, Air-Gapped &amp; Desktop (Tauri v2)</h3>
+            {docsMode !== "tech" && (
+              <p>
+                <strong>For IT &amp; Operations:</strong> Your IT team can run
+                Sovereign Meet on a single Linux server inside your office LAN,
+                and distribute the lightweight native desktop app for Windows,
+                macOS, and Linux.
+              </p>
+            )}
+            {docsMode !== "nontech" && (
+              <p className="muted">
+                <strong>For Engineers:</strong> Use{" "}
+                <code>deploy/docker-compose.sovereign.yml</code>,{" "}
+                <code>deploy/Dockerfile.sovereign</code>, and{" "}
+                <code>deploy/Caddyfile</code> for onsite/air-gapped deployments.
+                Build native installers from{" "}
+                <code>desktop-tauri/src-tauri</code> with{" "}
+                <code>cargo tauri build</code>.
+              </p>
+            )}
+          </div>
+
+          <div className="card" style={{ background: "#ffffff" }}>
+            <h3>4. MCP Support &amp; Offline Private AI</h3>
+            {docsMode !== "tech" && (
+              <p>
+                <strong>For Teams:</strong> Private AI is{" "}
+                <strong>off by default</strong>. When enabled by your
+                organisation and meeting participants, transcription and
+                translation run on your own hardware—supporting English and East
+                African languages (Luganda, Runyankole-Rukiga, Acholi, Ateso,
+                Lusoga, Swahili) with machine translations clearly labelled.
+              </p>
+            )}
+            {docsMode !== "nontech" && (
+              <p className="muted">
+                <strong>For Engineers:</strong> Local worker in{" "}
+                <code>ai-worker/worker.py</code> supports ONNX Runtime
+                (CPU/CUDA/TensorRT/OpenVINO), rejects remote model URLs, and
+                fails closed under E2EE or revoked consent. MCP integrations
+                follow <code>docs/THREAT_MODEL.md</code> and{" "}
+                <code>GET /api/openapi.json</code>.
+              </p>
+            )}
+          </div>
         </section>
       ) : loading ? (
         <section className="card">Checking session...</section>
@@ -328,40 +418,43 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
                 setError(null);
               }}
             >
-              Get an Invite Code
+              Create Organisation
             </button>
           </div>
 
           {authTab === "invite" ? (
             <div>
-              <h3>How to Get an Organisation Invite Code</h3>
-              <p>
-                To guarantee <strong>data sovereignty and tenant isolation</strong>,
-                Sovereign Meet does not allow anonymous public sign-ups. Every
-                account is bound to a specific organisation via a single-use
-                invite code issued by your organisation's administrator.
+              <h3>Create Your Organisation (Admin Account)</h3>
+              <p className="muted">
+                Every organisation gets its own isolated tenant. Once signed in
+                as administrator, you can issue single-use invite codes for your
+                team—or deploy the exact same stack onsite for full air-gapped
+                data sovereignty.
               </p>
-              <ol>
-                <li>
-                  <strong>Joining an existing organisation:</strong> Request a
-                  single-use enrollment invite code from your IT or Sovereign
-                  Meet administrator, then switch to{" "}
-                  <strong>Create Account (Invite Code)</strong>.
-                </li>
-                <li>
-                  <strong>Setting up your own organisation:</strong> Deploy
-                  Sovereign Meet on your own onsite server using the{" "}
-                  <button
-                    className="secondary"
-                    style={{ padding: "0.15rem 0.5rem", fontSize: "0.85rem" }}
-                    onClick={() => navigate("setup", "/setup")}
-                  >
-                    Onsite Setup Guide
-                  </button>{" "}
-                  and issue enrollment invite codes for your team from your
-                  administrator account.
-                </li>
-              </ol>
+              <form onSubmit={handleAuth} className="row">
+                <input
+                  type="text"
+                  placeholder="Organisation name"
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  required
+                />
+                <input
+                  type="email"
+                  placeholder="Admin email address"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+                <input
+                  type="password"
+                  placeholder="Passphrase (15+ characters)"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button type="submit">Create Organisation</button>
+              </form>
             </div>
           ) : (
             <form onSubmit={handleAuth} className="row">
@@ -428,6 +521,44 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
               </button>
             </form>
           </div>
+          {profile.administrator && (
+            <div className="card" style={{ marginTop: "1rem", background: "#ffffff" }}>
+              <h3>Issue Single-Use Invite Code (Admin)</h3>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError(null);
+                  try {
+                    const res = await api.issueInvite(inviteEmail.trim());
+                    setGeneratedInvite(res.invite_token);
+                    setInviteEmail("");
+                  } catch (err) {
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not issue invite",
+                    );
+                  }
+                }}
+                className="row"
+              >
+                <input
+                  type="email"
+                  placeholder="Teammate email address"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  required
+                />
+                <button type="submit">Generate Invite Code</button>
+              </form>
+              {generatedInvite && (
+                <p className="muted" style={{ marginTop: "0.75rem" }}>
+                  Single-use invite code (valid 24h):{" "}
+                  <code>{generatedInvite}</code>
+                </p>
+              )}
+            </div>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}

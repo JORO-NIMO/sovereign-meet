@@ -61,6 +61,18 @@ async function request<T>(
 
 export const api = {
   me: () => request<Profile>("GET", "/api/auth/me"),
+  bootstrapOrg: (org_name: string, email: string, password: string) =>
+    request<Profile & { org_id: string }>("POST", "/api/auth/bootstrap-org", {
+      org_name,
+      email,
+      password,
+    }),
+  issueInvite: (email: string) =>
+    request<{ invite_token: string; expires_in: number }>(
+      "POST",
+      "/api/auth/invites",
+      { email },
+    ),
   login: (email: string, password: string) =>
     request<void>("POST", "/api/auth/login", { email, password }),
   register: (invite_token: string, email: string, password: string) =>
