@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sovereign Meet — Documentation</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <span class="badge">Self-Hosted · Offline-Capable · Private AI</span>
+    <h1>Sovereign Meet Documentation</h1>
+    <p class="muted">
+      Private Communications. Intelligent Collaboration. Infrastructure You Control.
+    </p>
+    <div class="nav" role="navigation" aria-label="Audience mode">
+      <button id="btn-both" class="btn active" onclick="setMode('both')">All Guides</button>
+      <button id="btn-nontech" class="btn" onclick="setMode('nontech')">Non-Technical Guide</button>
+      <button id="btn-tech" class="btn" onclick="setMode('tech')">Technical &amp; DevOps Guide</button>
+    </div>
+    <nav class="nav" aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#setup">Online &amp; Offline Setup</a>
+      <a href="#tauri">Tauri Desktop</a>
+      <a href="#mcp">MCP Support</a>
+      <a href="#ai">Offline Private AI</a>
+      <a href="#cloudflare">Cloudflare Docs Deploy</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="overview" class="card">
+      <h2>1. What is Sovereign Meet?</h2>
+      <div class="nontech">
+        <h3>For Leaders &amp; Non-Technical Teams</h3>
+        <p>
+          Sovereign Meet is a private video conferencing and collaboration platform that runs
+          entirely inside your organisation's own servers or local network. Unlike cloud-only
+          meeting tools, your conversations, recordings, and transcripts never have to leave
+          your building—even if the public internet goes down.
+        </p>
+        <ul>
+          <li><strong>No silent recording:</strong> Recording only starts when every participant approves, and stops immediately if anyone revokes consent or someone new joins.</li>
+          <li><strong>Works on unreliable internet:</strong> Automatically adjusts video quality (1080p down to audio-priority) so calls stay clear.</li>
+          <li><strong>Optional private AI:</strong> Local transcription, summaries, and East African language support with zero external cloud AI calls.</li>
+        </ul>
+      </div>
+      <div class="tech">
+        <h3>For Engineers &amp; Architects</h3>
+        <p>
+          Sovereign Meet separates control-plane identity/consent (Rust + Axum + SQLx + PostgreSQL 16 with RLS),
+          real-time WebRTC media forwarding (self-hosted LiveKit SFU + Redis single-home placement + embedded TURN/TLS),
+          modern browser/desktop clients (React 19 + TypeScript + Vite + official <code>livekit-client</code> + Tauri v2),
+          server-side recording (LiveKit Egress), and opt-in offline AI (Python + ONNX Runtime).
+        </p>
+      </div>
+    </section>
+
+    <section id="setup" class="card">
+      <h2>2. Online &amp; Offline (Air-Gapped) Setup</h2>
+      <div class="nontech">
+        <h3>Non-Technical Summary</h3>
+        <p>
+          Your IT team can install Sovereign Meet in two modes: <strong>Online Self-Hosted</strong>
+          (accessible to remote branches over HTTPS) or <strong>Offline / Air-Gapped</strong>
+          (running purely inside a campus, ministry, hospital, or bank LAN with no internet required).
+        </p>
+      </div>
+      <div class="tech">
+        <h3>Technical Steps — Online Self-Hosted</h3>
+        <pre><code># 1. Supply secrets via environment or secret manager (never commit secrets)
+export MEET_DB_ADMIN_USER=meet_admin
+export MEET_DB_ADMIN_PASSWORD="&lt;strong-random-password&gt;"
+export MEET_REDIS_PASSWORD="&lt;strong-random-password&gt;"
+export LIVEKIT_API_KEY="&lt;api-key&gt;"
+export LIVEKIT_API_SECRET="&lt;32+-byte-secret&gt;"
+export LIVEKIT_KEYS="${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+
+# 2. Launch PostgreSQL 16, Redis 7, LiveKit SFU, and LiveKit Egress
+docker compose -f deploy/docker-compose.sovereign.yml up -d
+
+# 3. Apply PostgreSQL migrations (0001_foundation &amp; 0002_enrollment_invitations)
+# 4. Run meet-session-api behind deploy/Caddyfile (HTTPS + HSTS)</code></pre>
+
+        <h3>Technical Steps — Offline / Air-Gapped Installation</h3>
+        <pre><code># On a staging host with internet:
+docker compose -f deploy/docker-compose.sovereign.yml pull
+docker save postgres:16-alpine redis:7-alpine livekit/livekit-server:v1.8 livekit/egress:v1.8 \
+  | gzip &gt; sovereign-meet-images.tar.gz
+sha256sum sovereign-meet-images.tar.gz &gt; sovereign-meet-images.tar.gz.sha256
+
+# Transfer via approved offline media to the air-gapped server, then verify &amp; load:
+sha256sum -c sovereign-meet-images.tar.gz.sha256
+docker load -i sovereign-meet-images.tar.gz</code></pre>
+      </div>
+    </section>
+
+    <section id="tauri" class="card">
+      <h2>3. Live Tauri v2 Desktop Packaging</h2>
+      <div class="nontech">
+        <p>
+          Sovereign Meet ships as a lightweight native desktop app for Windows, macOS, and Linux
+          using Rust and Tauri v2, giving conference rooms and staff a dedicated app that works
+          against local-network servers.
+        </p>
+      </div>
+      <div class="tech">
+        <pre><code># Install web-app dependencies &amp; build static bundle
+cd web-app &amp;&amp; npm install &amp;&amp; npm run build
+
+# Build native Sovereign Meet desktop installer (MSI/NSIS, DMG, AppImage/DEB)
+cd ../desktop-tauri/src-tauri
+cargo tauri build</code></pre>
+      </div>
+    </section>
+
+    <section id="mcp" class="card">
+      <h2>4. MCP (Model Context Protocol) Support</h2>
+      <div class="nontech">
+        <p>
+          Organisations using AI assistants can connect them safely to Sovereign Meet via the
+          Model Context Protocol (MCP) to check meeting status or manage authorised workflows—without
+          ever exposing private recordings or bypassing user permissions.
+        </p>
+      </div>
+      <div class="tech">
+        <p>
+          All MCP tools enforce the exact same server-side route matrix defined in
+          <code>docs/THREAT_MODEL.md</code>:
+        </p>
+        <ul>
+          <li>Authenticated session + tenant scope (<code>meet.org_id</code>) required on every call.</li>
+          <li>Legacy unsafe cloud-sync tools (<code>/api/cloud/sync</code>) are permanently retired (<code>410 Gone</code>).</li>
+          <li>Administrator OpenAPI 3.1 contract available at <code>GET /api/openapi.json</code> for typed MCP client generation.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="ai" class="card">
+      <h2>5. Offline Private AI &amp; Multilingual Support</h2>
+      <div class="nontech">
+        <p>
+          Private AI is <strong>off by default</strong>. When an organisation and meeting participants
+          explicitly opt in, Sovereign Meet runs speech recognition and translation on your own
+          hardware (CPU or GPU). Machine translations are always clearly labelled and kept separate
+          from the original spoken transcript.
+        </p>
+      </div>
+      <div class="tech">
+        <p>
+          Implemented in <code>ai-worker/worker.py</code> for ONNX Runtime
+          (<code>CPUExecutionProvider</code>, <code>CUDAExecutionProvider</code>,
+          <code>TensorrtExecutionProvider</code>, <code>OpenVINOExecutionProvider</code>):
+        </p>
+        <ul>
+          <li>Rejects remote model URLs (<code>http://</code>, <code>https://</code>, <code>s3://</code>, <code>gs://</code>).</li>
+          <li>Fails closed if <code>org_inference_enabled</code> is false, consent is inactive, or E2EE is enabled.</li>
+          <li>East African language benchmark programme: English (<code>en</code>), Luganda (<code>lg</code>), Runyankole-Rukiga (<code>nyn</code>), Acholi (<code>ach</code>), Ateso (<code>teo</code>), Lusoga (<code>xog</code>), Swahili (<code>sw</code>).</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="cloudflare" class="card">
+      <h2>6. Deploying This Docs Site to Cloudflare (Port 4)</h2>
+      <div class="tech">
+        <pre><code>cd docs-site
+npx wrangler login
+npx wrangler deploy</code></pre>
+        <p class="muted">
+          Configured in <code>docs-site/wrangler.jsonc</code> using Cloudflare Workers Static Assets
+          with observability and tracing enabled.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="muted">
+    Sovereign Meet · Repository: <a href="https://github.com/JORO-NIMO/sovereign-meet" style="color:var(--accent)">JORO-NIMO/sovereign-meet</a>
+  </footer>
+
+  <script>
+    function setMode(mode) {
+      document.querySelectorAll('.nontech').forEach(el => el.classList.toggle('hidden', mode === 'tech'));
+      document.querySelectorAll('.tech').forEach(el => el.classList.toggle('hidden', mode === 'nontech'));
+      ['both', 'nontech', 'tech'].forEach(id => {
+        document.getElementById('btn-' + id).classList.toggle('active', id === mode);
+      });
+    }
+  </script>
+</body>
+</html>

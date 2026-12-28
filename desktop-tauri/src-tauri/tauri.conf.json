@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sovereign Meet",
+  "version": "0.1.0",
+  "identifier": "org.sovereignmeet.desktop",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../../web-app run dev",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeBuildCommand": "npm --prefix ../../web-app run build",
+    "frontendDist": "../../web-app/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Sovereign Meet",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 600,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' https: wss:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all"
+  }
+}
