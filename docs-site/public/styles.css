@@ -1,12 +1,12 @@
 :root {
-  color-scheme: dark;
-  --bg: #0b1117;
-  --surface: #131c26;
-  --border: #253344;
-  --text: #e6edf3;
-  --muted: #8b9bb0;
-  --accent: #2f81f7;
-  --ok: #3fb950;
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f4faf6;
+  --border: #cce5d5;
+  --text: #112a1c;
+  --muted: #4b6b58;
+  --accent: #15803d;
+  --ok: #16a34a;
 }
 
 * { box-sizing: border-box; }
@@ -33,18 +33,18 @@ header, main, footer {
   margin-top: 1rem;
 }
 .nav a, .btn {
-  color: var(--text);
+  color: var(--accent);
   text-decoration: none;
   border: 1px solid var(--border);
   padding: 0.45rem 0.8rem;
   border-radius: 6px;
-  background: var(--surface);
+  background: #ffffff;
   font-size: 0.9rem;
   cursor: pointer;
 }
 .nav a:hover, .btn.active {
   border-color: var(--accent);
-  color: #fff;
+  color: #ffffff;
   background: var(--accent);
 }
 .card {
@@ -55,12 +55,13 @@ header, main, footer {
   margin: 1.25rem 0;
 }
 pre {
-  background: #070b10;
+  background: #ffffff;
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.85rem;
   overflow-x: auto;
   font-size: 0.88rem;
+  color: var(--text);
 }
 .badge {
   display: inline-block;
@@ -69,6 +70,7 @@ pre {
   font-size: 0.8rem;
   border: 1px solid var(--ok);
   color: var(--ok);
+  background: #ffffff;
 }
 .muted { color: var(--muted); }
 .hidden { display: none; }

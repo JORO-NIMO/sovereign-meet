@@ -1,13 +1,13 @@
 :root {
-  color-scheme: dark;
-  --bg: #0b1117;
-  --surface: #131c26;
-  --border: #253344;
-  --text: #e6edf3;
-  --muted: #8b9bb0;
-  --accent: #2f81f7;
-  --danger: #f85149;
-  --ok: #3fb950;
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f4faf6;
+  --border: #cce5d5;
+  --text: #112a1c;
+  --muted: #4b6b58;
+  --accent: #15803d;
+  --danger: #dc2626;
+  --ok: #16a34a;
 }
 
 * {
@@ -50,7 +50,7 @@ button {
 }
 
 input {
-  background: var(--bg);
+  background: #ffffff;
   color: var(--text);
   border: 1px solid var(--border);
   min-width: 220px;
@@ -58,19 +58,20 @@ input {
 
 button {
   background: var(--accent);
-  color: #fff;
+  color: #ffffff;
   border: none;
   cursor: pointer;
 }
 
 button.secondary {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text);
+  background: #ffffff;
+  border: 1px solid var(--accent);
+  color: var(--accent);
 }
 
 button.danger {
   background: var(--danger);
+  color: #ffffff;
 }
 
 .badge {
@@ -79,6 +80,7 @@ button.danger {
   border-radius: 999px;
   font-size: 0.82rem;
   border: 1px solid var(--border);
+  background: #ffffff;
 }
 
 .badge.ok {
