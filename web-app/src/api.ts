@@ -70,7 +70,12 @@ async function request<T>(
 export const api = {
   me: () => request<Profile>("GET", "/api/auth/me"),
   bootstrapOrg: (org_name: string, email: string, password: string) =>
-    request<Profile & { org_id: string }>("POST", "/api/auth/bootstrap-org", {
+    request<{
+      org_id: string;
+      user_id: string;
+      verification_required: boolean;
+      email_dispatched: boolean;
+    }>("POST", "/api/auth/bootstrap-org", {
       org_name,
       email,
       password,
@@ -84,12 +89,17 @@ export const api = {
   login: (email: string, password: string) =>
     request<void>("POST", "/api/auth/login", { email, password }),
   register: (invite_token: string, email: string, password: string) =>
-    request<void>("POST", "/api/auth/register", {
-      invite_token,
-      email,
-      password,
-    }),
-  verify: (token: string) => request<void>("POST", "/api/auth/verify", { token }),
+    request<{ verification_required: boolean; email_dispatched: boolean }>(
+      "POST",
+      "/api/auth/register",
+      {
+        invite_token,
+        email,
+        password,
+      },
+    ),
+  verify: (email: string, code: string) =>
+    request<void>("POST", "/api/auth/verify", { email, code }),
   logout: () => request<void>("POST", "/api/auth/logout"),
   createMeeting: () => request<{ meeting_id: string }>("POST", "/api/meetings"),
   joinMeeting: (meeting_id: string) =>

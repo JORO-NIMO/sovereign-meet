@@ -12,6 +12,8 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   DB?: D1Database;
   BACKEND_ORIGIN?: string;
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
 }
 
 const COOKIE = "__Host-meet";
@@ -153,6 +155,52 @@ function validEmail(raw: string): string | null {
   return email;
 }
 
+function randomCode(): string {
+  const bytes = new Uint32Array(1);
+  crypto.getRandomValues(bytes);
+  return String(bytes[0] % 1000000).padStart(6, "0");
+}
+
+async function sendVerificationEmail(
+  env: Env,
+  to: string,
+  code: string,
+): Promise<boolean> {
+  if (!env.RESEND_API_KEY) return false;
+  const from = env.MAIL_FROM || "Sovereign Meet <noreply@ugadocs.dev>";
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: "Confirm your Sovereign Meet email",
+      text: `Your Sovereign Meet email confirmation code is: ${code}\n\nThis code expires in 15 minutes.`,
+    }),
+  });
+  return res.ok;
+}
+
+async function issueEmailChallenge(
+  db: D1Database,
+  org_id: string,
+  user_id: string,
+): Promise<string> {
+  const code = randomCode();
+  const digest = await sha256(`${user_id}:${code}`);
+  const now = Math.floor(Date.now() / 1000);
+  await db
+    .prepare(
+      "INSERT INTO challenges (challenge_id, org_id, user_id, token_digest, expires_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(crypto.randomUUID(), org_id, user_id, digest, now + 900)
+    .run();
+  return code;
+}
+
 async function createSession(db: D1Database, org_id: string, user_id: string): Promise<string> {
   const token = randomToken();
   const digest = await sha256(token);
@@ -238,9 +286,18 @@ export default {
       const now = Math.floor(Date.now() / 1000);
       const pwHash = await hashPassword(password);
       await db.prepare("INSERT INTO organizations (org_id, name, created_at) VALUES (?, ?, ?)").bind(orgId, orgName, now).run();
-      await db.prepare("INSERT INTO users (org_id, user_id, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, 'administrator', ?)").bind(orgId, userId, email, pwHash, now).run();
-      const token = await createSession(db, orgId, userId);
-      return json({ org_id: orgId, user_id: userId, administrator: true }, 201, { "set-cookie": sessionCookie(token) });
+      await db.prepare("INSERT INTO users (org_id, user_id, email, password_hash, role, created_at, verified_at) VALUES (?, ?, ?, ?, 'administrator', ?, NULL)").bind(orgId, userId, email, pwHash, now).run();
+      const code = await issueEmailChallenge(db, orgId, userId);
+      const sent = await sendVerificationEmail(env, email, code);
+      return json(
+        {
+          org_id: orgId,
+          user_id: userId,
+          verification_required: true,
+          email_dispatched: sent,
+        },
+        202,
+      );
     }
 
     // 2. Issue single-use enrollment invite code (admin only)
@@ -283,23 +340,57 @@ export default {
       const userId = crypto.randomUUID();
       const pwHash = await hashPassword(password);
       await db
-        .prepare("INSERT INTO users (org_id, user_id, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .prepare("INSERT INTO users (org_id, user_id, email, password_hash, role, created_at, verified_at) VALUES (?, ?, ?, ?, ?, ?, NULL)")
         .bind(inv.org_id, userId, email, pwHash, inv.role, now)
+        .run();
+      const code = await issueEmailChallenge(db, inv.org_id, userId);
+      const sent = await sendVerificationEmail(env, email, code);
+      return json({ verification_required: true, email_dispatched: sent }, 202);
+    }
+
+    // 3b. Confirm email address with 6-digit code
+    if (url.pathname === "/api/auth/verify" && request.method === "POST") {
+      const email = typeof body?.email === "string" ? validEmail(body.email) : null;
+      const code = typeof body?.code === "string" ? body.code.trim() : "";
+      if (!email || code.length !== 6) {
+        return json({ error: "Provide your email and 6-digit confirmation code" }, 400);
+      }
+      const user = await db
+        .prepare("SELECT org_id, user_id, verified_at FROM users WHERE email = ?")
+        .bind(email)
+        .first<{ org_id: string; user_id: string; verified_at: number | null }>();
+      if (!user) return json({ error: "Invalid confirmation code" }, 401);
+      if (user.verified_at) return noContent();
+      const digest = await sha256(`${user.user_id}:${code}`);
+      const now = Math.floor(Date.now() / 1000);
+      const consumed = await db
+        .prepare("UPDATE challenges SET consumed_at = ? WHERE org_id = ? AND user_id = ? AND token_digest = ? AND consumed_at IS NULL AND expires_at > ?")
+        .bind(now, user.org_id, user.user_id, digest, now)
+        .run();
+      if (consumed.meta.changes !== 1) {
+        return json({ error: "Invalid or expired confirmation code" }, 401);
+      }
+      await db
+        .prepare("UPDATE users SET verified_at = ? WHERE org_id = ? AND user_id = ?")
+        .bind(now, user.org_id, user.user_id)
         .run();
       return noContent();
     }
 
-    // 4. Login
+    // 4. Login (requires confirmed email)
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       const email = typeof body?.email === "string" ? validEmail(body.email) : null;
       const password = typeof body?.password === "string" ? body.password : "";
-      if (!email || !password) return json({ error: 401 }, 401);
+      if (!email || !password) return json({ error: "Invalid email or passphrase" }, 401);
       const user = await db
-        .prepare("SELECT org_id, user_id, password_hash FROM users WHERE email = ?")
+        .prepare("SELECT org_id, user_id, password_hash, verified_at FROM users WHERE email = ?")
         .bind(email)
-        .first<{ org_id: string; user_id: string; password_hash: string }>();
+        .first<{ org_id: string; user_id: string; password_hash: string; verified_at: number | null }>();
       if (!user || !(await verifyPassword(password, user.password_hash))) {
-        return json({ error: 401 }, 401);
+        return json({ error: "Invalid email or passphrase" }, 401);
+      }
+      if (!user.verified_at) {
+        return json({ error: "Please confirm your email address before signing in." }, 403);
       }
       const token = await createSession(db, user.org_id, user.user_id);
       return noContent({ "set-cookie": sessionCookie(token) });

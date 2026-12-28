@@ -3,7 +3,7 @@ import { api, ApiError, type Profile } from "./api";
 import { MeetingRoom } from "./MeetingRoom";
 
 type Page = "app" | "docs" | "setup" | "not_found";
-type AuthTab = "login" | "register" | "invite";
+type AuthTab = "login" | "register" | "invite" | "verify";
 
 function resolvePage(pathname: string): Page {
   if (pathname === "/" || pathname === "/index.html") return "app";
@@ -27,6 +27,7 @@ export function App() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [generatedInvite, setGeneratedInvite] = useState<string | null>(null);
   const [inviteToken, setInviteToken] = useState("");
+  const [verifyCode, setVerifyCode] = useState("");
   const [meetingIdInput, setMeetingIdInput] = useState("");
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -69,14 +70,28 @@ export function App() {
         setProfile(await api.me());
         setPassword("");
       } else if (authTab === "register") {
-        await api.register(inviteToken.trim(), email, password);
-        setNotice("Account created! You can now sign in with your email and passphrase.");
-        setAuthTab("login");
+        const res = await api.register(inviteToken.trim(), email, password);
+        setNotice(
+          res.email_dispatched
+            ? "Confirmation code sent to your email. Enter the 6-digit code below to activate your account."
+            : "Account created (pending email confirmation). Configure RESEND_API_KEY on the Worker to dispatch confirmation emails.",
+        );
+        setAuthTab("verify");
         setPassword("");
       } else if (authTab === "invite") {
-        const created = await api.bootstrapOrg(orgName.trim(), email, password);
-        setProfile({ user_id: created.user_id, administrator: created.administrator });
+        const res = await api.bootstrapOrg(orgName.trim(), email, password);
+        setNotice(
+          res.email_dispatched
+            ? "Organisation created! Check your email for your 6-digit confirmation code to activate sign-in."
+            : "Organisation created (pending email confirmation). Configure RESEND_API_KEY on the Worker to dispatch confirmation emails.",
+        );
+        setAuthTab("verify");
         setPassword("");
+      } else if (authTab === "verify") {
+        await api.verify(email, verifyCode.trim());
+        setNotice("Email confirmed! You can now sign in.");
+        setVerifyCode("");
+        setAuthTab("login");
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 503) {
@@ -420,9 +435,43 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
             >
               Create Organisation
             </button>
+            <button
+              className={authTab === "verify" ? "" : "secondary"}
+              onClick={() => {
+                setAuthTab("verify");
+                setError(null);
+              }}
+            >
+              Confirm Email
+            </button>
           </div>
 
-          {authTab === "invite" ? (
+          {authTab === "verify" ? (
+            <div>
+              <h3>Confirm Your Email Address</h3>
+              <p className="muted">
+                All signups must confirm their email address before signing in.
+                Enter the 6-digit code sent to your inbox.
+              </p>
+              <form onSubmit={handleAuth} className="row">
+                <input
+                  type="email"
+                  placeholder="Work email address"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="6-digit confirmation code"
+                  value={verifyCode}
+                  onChange={(e) => setVerifyCode(e.target.value)}
+                  required
+                />
+                <button type="submit">Confirm Email</button>
+              </form>
+            </div>
+          ) : authTab === "invite" ? (
             <div>
               <h3>Create Your Organisation (Admin Account)</h3>
               <p className="muted">
