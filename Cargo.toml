@@ -2,8 +2,8 @@
 name = "grafana"
 version = "1.2.1"
 edition = "2021"
-authors = ["Grafana Team"]
-description = "High-Performance, Privacy-First, Zero-Data Video Calling Engine in Pure Rust"
+authors = ["Sovereign Meet / Project 4"]
+description = "Sovereign Meet — Self-Hosted Communications Platform (part of Project 4 / ugadocs.dev)"
 default-run = "grafana"
 
 [lib]

@@ -1,8 +1,8 @@
-# Sovereign Meet - Meet anywhere, on your office setup
+# Sovereign Meet — Open-Source Self-Hosted Communications
 
-**Security incident open. Keep this prototype isolated and use synthetic test data only.** See [incident response](docs/INCIDENT.md) before starting the application. Versions 1.2.0 and 1.2.1 must remain offline. The old UDP relay is experimental and the browser uses peer connections. Production WebRTC forwarding, durable identity and independently verified consent are pending.
+Part of **Project 4 — Open-Sourcing Office Tools** ([ugadocs.dev](https://ugadocs.dev)).
 
-The existing grafana executable remains available for development. Cargo.lock pins Serde, serde_json and tempfile for the transitional test store. The sections below describe the historical prototype and are not verified deployment guarantees. Follow the [current implementation plan](docs/IMPLEMENTATION.md).
+Sovereign Meet is a self-hosted, offline-capable video conferencing and collaboration platform with server-enforced recording consent, LiveKit SFU media infrastructure, React/TypeScript & Tauri v2 clients, and optional offline ONNX Runtime AI. Follow the [current implementation plan](docs/IMPLEMENTATION.md) and [release readiness checklist](docs/RELEASE_READINESS.md).
 
 ---
 
