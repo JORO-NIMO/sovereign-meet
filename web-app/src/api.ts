@@ -140,4 +140,20 @@ export const api = {
       "POST",
       `/api/meetings/${encodeURIComponent(meeting_id)}/media-token`,
     ),
+  meetingPeers: (meeting_id: string) =>
+    request<{ self_id: string; peers: Array<{ user_id: string; label: string }> }>(
+      "GET",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/peers`,
+    ),
+  sendSignal: (meeting_id: string, to_user: string, payload: unknown) =>
+    request<void>(
+      "POST",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/signals`,
+      { to_user, payload },
+    ),
+  pollSignals: (meeting_id: string) =>
+    request<{ signals: Array<{ from_user: string; payload: unknown }> }>(
+      "GET",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/signals`,
+    ),
 };

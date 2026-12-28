@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ConnectionQuality, Room, RoomEvent } from "livekit-client";
-import { api, type ConsentStatus } from "./api";
+import { api, ApiError, type ConsentStatus } from "./api";
 
 interface Props {
   meetingId: string;
@@ -18,13 +18,16 @@ function qualityLabel(q: ConnectionQuality): string {
     case ConnectionQuality.Lost:
       return "Reconnecting";
     default:
-      return "Measuring";
+      return "Ready";
   }
 }
 
 export function MeetingRoom({ meetingId, onLeave }: Props) {
   const roomRef = useRef<Room | null>(null);
-  const [connected, setConnected] = useState(false);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const [mode, setMode] = useState<"connecting" | "livekit" | "p2p">("connecting");
   const [micOn, setMicOn] = useState(false);
   const [camOn, setCamOn] = useState(false);
   const [screenOn, setScreenOn] = useState(false);
@@ -32,6 +35,9 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
     ConnectionQuality.Unknown,
   );
   const [participants, setParticipants] = useState<string[]>([]);
+  const [remoteStreams, setRemoteStreams] = useState<
+    Array<{ peerId: string; stream: MediaStream }>
+  >([]);
   const [consent, setConsent] = useState<ConsentStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +51,7 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
 
   useEffect(() => {
     let active = true;
+    let pollTimer: number | undefined;
     const room = new Room({
       adaptiveStream: true,
       dynacast: true,
@@ -52,7 +59,7 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
     });
     roomRef.current = room;
 
-    const syncRoster = () => {
+    const syncLiveKitRoster = () => {
       if (!active) return;
       const ids = [
         room.localParticipant.identity,
@@ -61,31 +68,104 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
       setParticipants(ids);
     };
 
+    const getOrCreatePc = (peerId: string): RTCPeerConnection => {
+      const existing = pcsRef.current.get(peerId);
+      if (existing) return existing;
+      const pc = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }],
+      });
+      if (localStreamRef.current) {
+        for (const track of localStreamRef.current.getTracks()) {
+          pc.addTrack(track, localStreamRef.current);
+        }
+      }
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          api.sendSignal(meetingId, peerId, { ice: ev.candidate }).catch(() => {});
+        }
+      };
+      pc.ontrack = (ev) => {
+        const stream = ev.streams[0];
+        if (!stream) return;
+        setRemoteStreams((prev) =>
+          prev.some((r) => r.peerId === peerId)
+            ? prev
+            : [...prev, { peerId, stream }],
+        );
+      };
+      pcsRef.current.set(peerId, pc);
+      return pc;
+    };
+
+    const startP2pMode = async () => {
+      if (!active) return;
+      setMode("p2p");
+      setError(null);
+      const tick = async () => {
+        if (!active) return;
+        try {
+          const { self_id, peers } = await api.meetingPeers(meetingId);
+          setParticipants(peers.map((p) => p.label));
+          for (const peer of peers) {
+            if (peer.user_id !== self_id && self_id < peer.user_id && !pcsRef.current.has(peer.user_id)) {
+              const pc = getOrCreatePc(peer.user_id);
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+              await api.sendSignal(meetingId, peer.user_id, { sdp: offer });
+            }
+          }
+          const { signals } = await api.pollSignals(meetingId);
+          for (const sig of signals) {
+            const pc = getOrCreatePc(sig.from_user);
+            const data = sig.payload as {
+              sdp?: RTCSessionDescriptionInit;
+              ice?: RTCIceCandidateInit;
+            };
+            if (data.sdp) {
+              await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+              if (data.sdp.type === "offer") {
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                await api.sendSignal(meetingId, sig.from_user, { sdp: answer });
+              }
+            } else if (data.ice) {
+              await pc.addIceCandidate(new RTCIceCandidate(data.ice)).catch(() => {});
+            }
+          }
+        } catch {
+          // Transient polling error
+        }
+      };
+      await tick();
+      pollTimer = window.setInterval(tick, 2000);
+    };
+
     room
-      .on(RoomEvent.ParticipantConnected, syncRoster)
-      .on(RoomEvent.ParticipantDisconnected, syncRoster)
+      .on(RoomEvent.ParticipantConnected, syncLiveKitRoster)
+      .on(RoomEvent.ParticipantDisconnected, syncLiveKitRoster)
       .on(RoomEvent.ConnectionQualityChanged, (q, p) => {
         if (active && p.isLocal) setQuality(q);
       })
       .on(RoomEvent.Disconnected, () => {
-        if (active) setConnected(false);
+        if (active) setMode("connecting");
       });
 
     (async () => {
+      await refreshConsent();
       try {
-        await refreshConsent();
         const grant = await api.requestMediaToken(meetingId);
         if (!active) return;
         await room.connect(grant.url, grant.token);
         if (!active) return;
-        setConnected(true);
-        syncRoster();
+        setMode("livekit");
+        syncLiveKitRoster();
       } catch (err) {
-        if (active) {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 503) {
+          await startP2pMode();
+        } else {
           setError(
-            err instanceof Error
-              ? err.message
-              : "Unable to connect to LiveKit SFU",
+            err instanceof Error ? err.message : "Unable to connect to meeting",
           );
         }
       }
@@ -93,30 +173,67 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
 
     return () => {
       active = false;
+      if (pollTimer) window.clearInterval(pollTimer);
       room.disconnect();
+      for (const pc of pcsRef.current.values()) pc.close();
+      pcsRef.current.clear();
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [meetingId]);
 
+  const ensureP2pStream = async (audio: boolean, video: boolean) => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio, video });
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = stream;
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = stream;
+    }
+    for (const pc of pcsRef.current.values()) {
+      for (const track of stream.getTracks()) {
+        pc.addTrack(track, stream);
+      }
+    }
+  };
+
   const toggleMic = async () => {
     const next = !micOn;
-    await roomRef.current?.localParticipant.setMicrophoneEnabled(next);
+    if (mode === "livekit") {
+      await roomRef.current?.localParticipant.setMicrophoneEnabled(next);
+    } else if (next) {
+      await ensureP2pStream(true, camOn);
+    } else {
+      localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = false));
+    }
     setMicOn(next);
   };
 
   const toggleCam = async () => {
     const next = !camOn;
-    await roomRef.current?.localParticipant.setCameraEnabled(next);
+    if (mode === "livekit") {
+      await roomRef.current?.localParticipant.setCameraEnabled(next);
+    } else if (next) {
+      await ensureP2pStream(micOn, true);
+    } else {
+      localStreamRef.current?.getVideoTracks().forEach((t) => (t.enabled = false));
+    }
     setCamOn(next);
   };
 
   const toggleScreen = async () => {
     const next = !screenOn;
-    await roomRef.current?.localParticipant.setScreenShareEnabled(next);
+    if (mode === "livekit") {
+      await roomRef.current?.localParticipant.setScreenShareEnabled(next);
+    } else if (next) {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+    }
     setScreenOn(next);
   };
 
   const handleLeave = async () => {
     await roomRef.current?.disconnect();
+    for (const pc of pcsRef.current.values()) pc.close();
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
     try {
       await api.leaveMeeting(meetingId);
     } finally {
@@ -124,14 +241,21 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
     }
   };
 
+  const ready = mode === "livekit" || mode === "p2p";
+
   return (
     <section className="card" aria-label="Active meeting">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <h2>Meeting {meetingId}</h2>
           <p className="muted">
-            SFU: {connected ? "Connected (LiveKit)" : "Connecting..."} · Network:{" "}
-            <span className="badge">{qualityLabel(quality)}</span>
+            Transport:{" "}
+            {mode === "livekit"
+              ? "Onsite LiveKit SFU"
+              : mode === "p2p"
+                ? "Online WebRTC P2P"
+                : "Connecting..."}{" "}
+            · Network: <span className="badge">{qualityLabel(quality)}</span>
           </p>
         </div>
         <button className="danger" onClick={handleLeave}>
@@ -146,22 +270,51 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
       )}
 
       <div className="row" style={{ marginTop: "1rem" }}>
-        <button className="secondary" onClick={toggleMic} disabled={!connected}>
+        <button className="secondary" onClick={toggleMic} disabled={!ready}>
           {micOn ? "Mute Mic" : "Enable Mic"}
         </button>
-        <button className="secondary" onClick={toggleCam} disabled={!connected}>
+        <button className="secondary" onClick={toggleCam} disabled={!ready}>
           {camOn ? "Stop Camera" : "Enable Camera"}
         </button>
-        <button
-          className="secondary"
-          onClick={toggleScreen}
-          disabled={!connected}
-        >
+        <button className="secondary" onClick={toggleScreen} disabled={!ready}>
           {screenOn ? "Stop Screen Share" : "Share Screen"}
         </button>
       </div>
 
-      <div className="card" style={{ marginTop: "1rem" }}>
+      {mode === "p2p" && (
+        <div className="row" style={{ marginTop: "1rem" }}>
+          <video
+            ref={localVideoRef}
+            autoPlay
+            muted
+            playsInline
+            style={{
+              width: "280px",
+              borderRadius: "8px",
+              border: "1px solid var(--border)",
+              background: "#112a1c",
+            }}
+          />
+          {remoteStreams.map((r) => (
+            <video
+              key={r.peerId}
+              autoPlay
+              playsInline
+              ref={(el) => {
+                if (el && el.srcObject !== r.stream) el.srcObject = r.stream;
+              }}
+              style={{
+                width: "280px",
+                borderRadius: "8px",
+                border: "1px solid var(--border)",
+                background: "#112a1c",
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="card" style={{ marginTop: "1rem", background: "#ffffff" }}>
         <h3>Recording Consent (Server-Enforced)</h3>
         {consent ? (
           <>

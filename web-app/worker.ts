@@ -1,6 +1,7 @@
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   run(): Promise<{ meta: { changes: number } }>;
 }
 
@@ -27,6 +28,8 @@ interface Env {
   LIVEKIT_URL?: string;
   LIVEKIT_API_KEY?: string;
   LIVEKIT_API_SECRET?: string;
+  CF_CALLS_APP_ID?: string;
+  CF_CALLS_APP_SECRET?: string;
 }
 
 const COOKIE = "__Host-meet";
@@ -521,7 +524,9 @@ export default {
       const meetingId = typeof body?.meeting_id === "string" ? body.meeting_id : "";
       const m = await db.prepare("SELECT meeting_id FROM meetings WHERE org_id = ? AND meeting_id = ?").bind(p.org_id, meetingId).first();
       if (!m) return json({ error: 404 }, 404);
-      await db.prepare("INSERT OR IGNORE INTO participants (org_id, meeting_id, user_id) VALUES (?, ?, ?)").bind(p.org_id, meetingId, p.user_id).run();
+      const now = Math.floor(Date.now() / 1000);
+      await db.prepare("INSERT OR IGNORE INTO participants (org_id, meeting_id, user_id, admitted_at) VALUES (?, ?, ?, ?)").bind(p.org_id, meetingId, p.user_id, now).run();
+      await db.prepare("UPDATE participants SET left_at = NULL, admitted_at = COALESCE(admitted_at, ?) WHERE org_id = ? AND meeting_id = ? AND user_id = ?").bind(now, p.org_id, meetingId, p.user_id).run();
       return noContent();
     }
 
@@ -620,6 +625,74 @@ export default {
         part.moderator === 1,
       );
       return json({ url: env.LIVEKIT_URL, token, expires_in: 600 });
+    }
+
+    // Authenticated meeting peers list for online WebRTC P2P
+    const peersMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/peers$/);
+    if (peersMatch && request.method === "GET") {
+      const meetingId = decodeURIComponent(peersMatch[1]);
+      const rows = await db
+        .prepare(
+          `SELECT p.user_id, COALESCE(u.display_name, u.email) as label
+           FROM participants p JOIN users u ON p.org_id = u.org_id AND p.user_id = u.user_id
+           WHERE p.org_id = ? AND p.meeting_id = ? AND p.admitted_at IS NOT NULL AND p.left_at IS NULL`,
+        )
+        .bind(p.org_id, meetingId)
+        .all<{ user_id: string; label: string }>();
+      return json({ self_id: p.user_id, peers: rows.results });
+    }
+
+    // Authenticated WebRTC P2P signalling (server derives from_user from session cookie)
+    const sigMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/signals$/);
+    if (sigMatch && request.method === "POST") {
+      const meetingId = decodeURIComponent(sigMatch[1]);
+      const toUser = typeof body?.to_user === "string" ? body.to_user : "";
+      const payload = body?.payload ? JSON.stringify(body.payload) : "";
+      if (!toUser || !payload || payload.length > 32768) {
+        return json({ error: "Invalid signal payload" }, 400);
+      }
+      await db
+        .prepare("INSERT INTO signals (signal_id, org_id, meeting_id, from_user, to_user, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), p.org_id, meetingId, p.user_id, toUser, payload, Math.floor(Date.now() / 1000))
+        .run();
+      return noContent();
+    }
+    if (sigMatch && request.method === "GET") {
+      const meetingId = decodeURIComponent(sigMatch[1]);
+      const rows = await db
+        .prepare("SELECT signal_id, from_user, payload FROM signals WHERE org_id = ? AND meeting_id = ? AND to_user = ? ORDER BY created_at ASC LIMIT 50")
+        .bind(p.org_id, meetingId, p.user_id)
+        .all<{ signal_id: string; from_user: string; payload: string }>();
+      for (const r of rows.results) {
+        await db.prepare("DELETE FROM signals WHERE signal_id = ?").bind(r.signal_id).run();
+      }
+      return json({
+        signals: rows.results.map((r) => ({
+          from_user: r.from_user,
+          payload: JSON.parse(r.payload),
+        })),
+      });
+    }
+
+    // Cloudflare Realtime (Calls) SFU session proxy (Option 1)
+    const cfCallsMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/cf-calls\/new$/);
+    if (cfCallsMatch && request.method === "POST") {
+      if (!env.CF_CALLS_APP_ID || !env.CF_CALLS_APP_SECRET) {
+        return json({ error: "cf_calls_unconfigured" }, 503);
+      }
+      const upstream = await fetch(
+        `https://rtc.live.cloudflare.com/v1/apps/${env.CF_CALLS_APP_ID}/sessions/new`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.CF_CALLS_APP_SECRET}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body ?? {}),
+        },
+      );
+      const data = await upstream.json().catch(() => ({ error: "upstream_error" }));
+      return json(data, upstream.status);
     }
 
     return json({ error: 404 }, 404);
