@@ -6,10 +6,16 @@ type Page = "app" | "docs" | "setup" | "not_found";
 type AuthTab = "login" | "register" | "invite" | "verify";
 
 function resolvePage(pathname: string): Page {
-  if (pathname === "/" || pathname === "/index.html") return "app";
+  if (pathname === "/" || pathname === "/index.html" || pathname.startsWith("/m/"))
+    return "app";
   if (pathname === "/docs") return "docs";
   if (pathname === "/setup") return "setup";
   return "not_found";
+}
+
+function meetingIdFromPath(pathname: string): string | null {
+  const match = pathname.match(/^\/m\/([^/]+)$/);
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 export function App() {
@@ -32,7 +38,14 @@ export function App() {
   const [defaultMic, setDefaultMic] = useState(true);
   const [defaultCam, setDefaultCam] = useState(false);
   const [captionLang, setCaptionLang] = useState("en");
-  const [meetingIdInput, setMeetingIdInput] = useState("");
+  const [newMeetingPublic, setNewMeetingPublic] = useState(false);
+  const [meetingIdInput, setMeetingIdInput] = useState(
+    () => meetingIdFromPath(window.location.pathname) ?? "",
+  );
+  const [sharedMeetingPublic, setSharedMeetingPublic] = useState<boolean | null>(
+    null,
+  );
+  const [guestName, setGuestName] = useState("");
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,12 +62,25 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const sharedId = meetingIdFromPath(window.location.pathname);
+    if (sharedId) {
+      api
+        .meetingInfo(sharedId)
+        .then((info) => setSharedMeetingPublic(info.is_public))
+        .catch(() => setSharedMeetingPublic(null));
+    }
     api
       .me()
       .then((p) => {
         setProfile(p);
         setDisplayName(p.display_name ?? "");
         setBackendOffline(false);
+        if (sharedId) {
+          api
+            .joinMeeting(sharedId)
+            .then(() => setActiveMeetingId(sharedId))
+            .catch(() => {});
+        }
       })
       .catch((err) => {
         setProfile(null);
@@ -119,7 +145,8 @@ export function App() {
   const handleCreateMeeting = async () => {
     setError(null);
     try {
-      const { meeting_id } = await api.createMeeting();
+      const { meeting_id } = await api.createMeeting(newMeetingPublic);
+      window.history.pushState({}, "", `/m/${meeting_id}`);
       setActiveMeetingId(meeting_id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create meeting");
@@ -390,6 +417,42 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
         <section className="card">Checking session...</section>
       ) : !profile ? (
         <section className="card">
+          {meetingIdInput && sharedMeetingPublic === true && (
+            <div
+              className="card"
+              style={{ background: "#ffffff", borderColor: "var(--ok)" }}
+            >
+              <span className="badge ok">Public Meeting Link</span>
+              <h3>Join Meeting {meetingIdInput}</h3>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError(null);
+                  try {
+                    await api.guestJoin(meetingIdInput, guestName.trim());
+                    setProfile(await api.me());
+                    setActiveMeetingId(meetingIdInput);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not join public meeting",
+                    );
+                  }
+                }}
+                className="row"
+              >
+                <input
+                  type="text"
+                  placeholder="Your display name"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  required
+                />
+                <button type="submit">Join as Guest</button>
+              </form>
+            </div>
+          )}
           {backendOffline && (
             <div
               className="card"
@@ -566,7 +629,18 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
             {profile.administrator ? "(Administrator)" : "(Member)"}
           </p>
           <div className="row" style={{ marginTop: "1rem" }}>
-            <button onClick={handleCreateMeeting}>New Meeting</button>
+            <label className="row" style={{ gap: "0.35rem" }}>
+              <input
+                type="checkbox"
+                style={{ minWidth: "auto" }}
+                checked={newMeetingPublic}
+                onChange={(e) => setNewMeetingPublic(e.target.checked)}
+              />
+              Public (anyone with link)
+            </label>
+            <button onClick={handleCreateMeeting}>
+              {newMeetingPublic ? "New Public Meeting" : "New Private Meeting"}
+            </button>
             <form onSubmit={handleJoinMeeting} className="row">
               <input
                 type="text"

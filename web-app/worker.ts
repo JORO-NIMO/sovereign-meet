@@ -495,6 +495,51 @@ export default {
       return noContent({ "set-cookie": sessionCookie("", true) });
     }
 
+    // Public meeting metadata check (no org or participant details leaked)
+    const infoMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/info$/);
+    if (infoMatch && request.method === "GET") {
+      const meetingId = decodeURIComponent(infoMatch[1]);
+      const m = await db
+        .prepare("SELECT meeting_id, is_public FROM meetings WHERE meeting_id = ?")
+        .bind(meetingId)
+        .first<{ meeting_id: string; is_public: number }>();
+      if (!m) return json({ error: "Meeting not found" }, 404);
+      return json({ meeting_id: m.meeting_id, is_public: m.is_public === 1 });
+    }
+
+    // Guest join for PUBLIC meetings only
+    const guestMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/guest-join$/);
+    if (guestMatch && request.method === "POST") {
+      const meetingId = decodeURIComponent(guestMatch[1]);
+      const displayName =
+        typeof body?.display_name === "string" ? body.display_name.trim() : "";
+      if (!displayName || displayName.length > 80) {
+        return json({ error: "Provide a display name (1-80 characters)" }, 400);
+      }
+      const m = await db
+        .prepare("SELECT org_id, is_public FROM meetings WHERE meeting_id = ?")
+        .bind(meetingId)
+        .first<{ org_id: string; is_public: number }>();
+      if (!m) return json({ error: "Meeting not found" }, 404);
+      if (m.is_public !== 1) {
+        return json({ error: "This meeting is private. Please sign in to join." }, 403);
+      }
+      const guestId = crypto.randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const guestEmail = `guest-${guestId.slice(0, 8)}@guest.invalid`;
+      const pwHash = await hashPassword(randomToken());
+      await db
+        .prepare("INSERT INTO users (org_id, user_id, email, password_hash, role, created_at, verified_at, display_name) VALUES (?, ?, ?, ?, 'guest', ?, ?, ?)")
+        .bind(m.org_id, guestId, guestEmail, pwHash, now, now, displayName)
+        .run();
+      await db
+        .prepare("INSERT INTO participants (org_id, meeting_id, user_id, moderator, admitted_at) VALUES (?, ?, ?, 0, ?)")
+        .bind(m.org_id, meetingId, guestId, now)
+        .run();
+      const token = await createSession(db, m.org_id, guestId);
+      return noContent({ "set-cookie": sessionCookie(token) });
+    }
+
     // Authenticated meeting & consent endpoints
     const p = await resolveSession(db, request);
     if (!p) return json({ error: 401 }, 401);
@@ -514,10 +559,58 @@ export default {
 
     if (url.pathname === "/api/meetings" && request.method === "POST") {
       const meetingId = crypto.randomUUID();
+      const isPublic = body?.is_public ? 1 : 0;
       const now = Math.floor(Date.now() / 1000);
-      await db.prepare("INSERT INTO meetings (org_id, meeting_id, host_id, created_at) VALUES (?, ?, ?, ?)").bind(p.org_id, meetingId, p.user_id, now).run();
-      await db.prepare("INSERT INTO participants (org_id, meeting_id, user_id, moderator, admitted_at) VALUES (?, ?, ?, 1, ?)").bind(p.org_id, meetingId, p.user_id, now).run();
-      return json({ meeting_id: meetingId }, 201);
+      await db
+        .prepare("INSERT INTO meetings (org_id, meeting_id, host_id, is_public, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(p.org_id, meetingId, p.user_id, isPublic, now)
+        .run();
+      await db
+        .prepare("INSERT INTO participants (org_id, meeting_id, user_id, moderator, admitted_at) VALUES (?, ?, ?, 1, ?)")
+        .bind(p.org_id, meetingId, p.user_id, now)
+        .run();
+      return json(
+        {
+          meeting_id: meetingId,
+          is_public: isPublic === 1,
+          share_url: `${url.origin}/m/${meetingId}`,
+        },
+        201,
+      );
+    }
+
+    // Invite participant to a meeting via Cloudflare Email Sending
+    const inviteMailMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/invite-email$/);
+    if (inviteMailMatch && request.method === "POST") {
+      const meetingId = decodeURIComponent(inviteMailMatch[1]);
+      const to = typeof body?.email === "string" ? validEmail(body.email) : null;
+      if (!to) return json({ error: "Provide a valid recipient email address" }, 400);
+      const m = await db
+        .prepare("SELECT is_public FROM meetings WHERE org_id = ? AND meeting_id = ?")
+        .bind(p.org_id, meetingId)
+        .first<{ is_public: number }>();
+      if (!m) return json({ error: "Meeting not found" }, 404);
+      const shareUrl = `${url.origin}/m/${meetingId}`;
+      const accessLabel = m.is_public === 1 ? "Public (anyone with link)" : "Private (organisation account required)";
+      const sender = p.display_name || p.email;
+      if (!env.EMAIL) {
+        return json({ sent: false, share_url: shareUrl }, 200);
+      }
+      try {
+        await env.EMAIL.send({
+          from: {
+            email: env.MAIL_FROM || "noreply@ugadocs.dev",
+            name: "Sovereign Meet",
+          },
+          to: [to],
+          subject: `${sender} invited you to a Sovereign Meet`,
+          text: `${sender} invited you to join a Sovereign Meet (${accessLabel}).\n\nJoin link: ${shareUrl}\n`,
+          html: `<p><strong>${sender}</strong> invited you to join a Sovereign Meet (${accessLabel}).</p><p><a href="${shareUrl}">Join Meeting</a></p><p>Link: ${shareUrl}</p>`,
+        });
+        return json({ sent: true, share_url: shareUrl }, 200);
+      } catch {
+        return json({ sent: false, share_url: shareUrl }, 200);
+      }
     }
 
     if (url.pathname === "/api/peers/join" && request.method === "POST") {

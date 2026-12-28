@@ -106,7 +106,29 @@ export const api = {
   logout: () => request<void>("POST", "/api/auth/logout"),
   updateProfile: (display_name: string) =>
     request<void>("POST", "/api/peers/profile", { display_name }),
-  createMeeting: () => request<{ meeting_id: string }>("POST", "/api/meetings"),
+  createMeeting: (is_public = false) =>
+    request<{ meeting_id: string; is_public: boolean; share_url: string }>(
+      "POST",
+      "/api/meetings",
+      { is_public },
+    ),
+  meetingInfo: (meeting_id: string) =>
+    request<{ meeting_id: string; is_public: boolean }>(
+      "GET",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/info`,
+    ),
+  guestJoin: (meeting_id: string, display_name: string) =>
+    request<void>(
+      "POST",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/guest-join`,
+      { display_name },
+    ),
+  inviteToMeetingEmail: (meeting_id: string, email: string) =>
+    request<{ sent: boolean; share_url: string }>(
+      "POST",
+      `/api/meetings/${encodeURIComponent(meeting_id)}/invite-email`,
+      { email },
+    ),
   joinMeeting: (meeting_id: string) =>
     request<void>("POST", "/api/peers/join", { meeting_id }),
   admitPeer: (meeting_id: string, user_id: string) =>

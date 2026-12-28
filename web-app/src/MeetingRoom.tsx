@@ -39,7 +39,10 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
     Array<{ peerId: string; stream: MediaStream }>
   >([]);
   const [consent, setConsent] = useState<ConsentStatus | null>(null);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const shareUrl = `${window.location.origin}/m/${meetingId}`;
 
   const refreshConsent = async () => {
     try {
@@ -279,6 +282,55 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
         <button className="secondary" onClick={toggleScreen} disabled={!ready}>
           {screenOn ? "Stop Screen Share" : "Share Screen"}
         </button>
+        <button
+          className="secondary"
+          onClick={async () => {
+            await navigator.clipboard.writeText(shareUrl).catch(() => {});
+            setInviteStatus(`Copied shareable link: ${shareUrl}`);
+          }}
+        >
+          Copy Share Link
+        </button>
+      </div>
+
+      <div className="card" style={{ marginTop: "1rem", background: "#ffffff" }}>
+        <h3>Invite Participants</h3>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Shareable link: <code>{shareUrl}</code>
+        </p>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setInviteStatus(null);
+            try {
+              const res = await api.inviteToMeetingEmail(
+                meetingId,
+                inviteEmail.trim(),
+              );
+              setInviteStatus(
+                res.sent
+                  ? `Email invitation sent to ${inviteEmail.trim()}.`
+                  : `Could not dispatch email (check Cloudflare Email Sending for ugadocs.dev). Share this link directly: ${res.share_url}`,
+              );
+              setInviteEmail("");
+            } catch (err) {
+              setInviteStatus(
+                err instanceof Error ? err.message : "Could not send invite",
+              );
+            }
+          }}
+          className="row"
+        >
+          <input
+            type="email"
+            placeholder="Recipient email address"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            required
+          />
+          <button type="submit">Send Email Invite</button>
+        </form>
+        {inviteStatus && <p className="muted">{inviteStatus}</p>}
       </div>
 
       {mode === "p2p" && (
