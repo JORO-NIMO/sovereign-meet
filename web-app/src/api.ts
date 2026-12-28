@@ -6,6 +6,9 @@
 
 export interface Profile {
   user_id: string;
+  email?: string;
+  display_name?: string | null;
+  org_name?: string;
   administrator: boolean;
 }
 
@@ -101,6 +104,8 @@ export const api = {
   verify: (email: string, code: string) =>
     request<void>("POST", "/api/auth/verify", { email, code }),
   logout: () => request<void>("POST", "/api/auth/logout"),
+  updateProfile: (display_name: string) =>
+    request<void>("POST", "/api/peers/profile", { display_name }),
   createMeeting: () => request<{ meeting_id: string }>("POST", "/api/meetings"),
   joinMeeting: (meeting_id: string) =>
     request<void>("POST", "/api/peers/join", { meeting_id }),

@@ -137,7 +137,10 @@ function sessionCookie(token: string, remove = false): string {
 
 interface Principal {
   org_id: string;
+  org_name: string;
   user_id: string;
+  email: string;
+  display_name: string | null;
   administrator: boolean;
 }
 
@@ -148,16 +151,28 @@ async function resolveSession(db: D1Database, req: Request): Promise<Principal |
   const now = Math.floor(Date.now() / 1000);
   const row = await db
     .prepare(
-      `SELECT s.org_id, s.user_id, u.role FROM sessions s
+      `SELECT s.org_id, o.name as org_name, s.user_id, u.email, u.display_name, u.role
+       FROM sessions s
        JOIN users u ON s.org_id = u.org_id AND s.user_id = u.user_id
+       JOIN organizations o ON s.org_id = o.org_id
        WHERE s.token_digest = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
     )
     .bind(digest, now)
-    .first<{ org_id: string; user_id: string; role: string }>();
+    .first<{
+      org_id: string;
+      org_name: string;
+      user_id: string;
+      email: string;
+      display_name: string | null;
+      role: string;
+    }>();
   if (!row) return null;
   return {
     org_id: row.org_id,
+    org_name: row.org_name,
     user_id: row.user_id,
+    email: row.email,
+    display_name: row.display_name,
     administrator: row.role === "administrator",
   };
 }
@@ -460,7 +475,13 @@ export default {
     if (url.pathname === "/api/auth/me" && request.method === "GET") {
       const p = await resolveSession(db, request);
       if (!p) return json({ error: 401 }, 401);
-      return json({ user_id: p.user_id, administrator: p.administrator });
+      return json({
+        user_id: p.user_id,
+        email: p.email,
+        display_name: p.display_name,
+        org_name: p.org_name,
+        administrator: p.administrator,
+      });
     }
     if (url.pathname === "/api/auth/logout" && request.method === "POST") {
       const token = getCookie(request);
@@ -474,6 +495,19 @@ export default {
     // Authenticated meeting & consent endpoints
     const p = await resolveSession(db, request);
     if (!p) return json({ error: 401 }, 401);
+
+    if (url.pathname === "/api/peers/profile" && request.method === "POST") {
+      const displayName =
+        typeof body?.display_name === "string" ? body.display_name.trim() : "";
+      if (displayName.length > 80) {
+        return json({ error: "Display name must be 80 characters or fewer" }, 400);
+      }
+      await db
+        .prepare("UPDATE users SET display_name = ? WHERE org_id = ? AND user_id = ?")
+        .bind(displayName || null, p.org_id, p.user_id)
+        .run();
+      return noContent();
+    }
 
     if (url.pathname === "/api/meetings" && request.method === "POST") {
       const meetingId = crypto.randomUUID();

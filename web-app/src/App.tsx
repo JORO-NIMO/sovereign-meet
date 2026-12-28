@@ -28,6 +28,10 @@ export function App() {
   const [generatedInvite, setGeneratedInvite] = useState<string | null>(null);
   const [inviteToken, setInviteToken] = useState("");
   const [verifyCode, setVerifyCode] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [defaultMic, setDefaultMic] = useState(true);
+  const [defaultCam, setDefaultCam] = useState(false);
+  const [captionLang, setCaptionLang] = useState("en");
   const [meetingIdInput, setMeetingIdInput] = useState("");
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -49,6 +53,7 @@ export function App() {
       .me()
       .then((p) => {
         setProfile(p);
+        setDisplayName(p.display_name ?? "");
         setBackendOffline(false);
       })
       .catch((err) => {
@@ -552,7 +557,12 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
         <section className="card">
           <h2>Lobby</h2>
           <p className="muted">
-            Signed in as {profile.user_id}{" "}
+            Signed in as{" "}
+            <strong>
+              {profile.display_name || profile.email || profile.user_id}
+            </strong>
+            {profile.email && profile.display_name ? ` (${profile.email})` : ""}{" "}
+            {profile.org_name ? `· ${profile.org_name} ` : ""}
             {profile.administrator ? "(Administrator)" : "(Member)"}
           </p>
           <div className="row" style={{ marginTop: "1rem" }}>
@@ -569,6 +579,84 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
                 Join Meeting
               </button>
             </form>
+          </div>
+
+          <div
+            className="card"
+            style={{ marginTop: "1rem", background: "#ffffff" }}
+          >
+            <h3>Lobby Settings</h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setError(null);
+                setNotice(null);
+                try {
+                  await api.updateProfile(displayName.trim());
+                  setProfile({
+                    ...profile,
+                    display_name: displayName.trim() || null,
+                  });
+                  setNotice("Lobby settings saved.");
+                } catch (err) {
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not save profile",
+                  );
+                }
+              }}
+              className="row"
+            >
+              <input
+                type="text"
+                placeholder="Display name"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+              />
+              <label className="row" style={{ gap: "0.35rem" }}>
+                <input
+                  type="checkbox"
+                  style={{ minWidth: "auto" }}
+                  checked={defaultMic}
+                  onChange={(e) => setDefaultMic(e.target.checked)}
+                />
+                Mic on join
+              </label>
+              <label className="row" style={{ gap: "0.35rem" }}>
+                <input
+                  type="checkbox"
+                  style={{ minWidth: "auto" }}
+                  checked={defaultCam}
+                  onChange={(e) => setDefaultCam(e.target.checked)}
+                />
+                Camera on join
+              </label>
+              <select
+                value={captionLang}
+                onChange={(e) => setCaptionLang(e.target.value)}
+                style={{
+                  padding: "0.55rem 0.75rem",
+                  borderRadius: "6px",
+                  border: "1px solid var(--border)",
+                  background: "#ffffff",
+                  color: "var(--text)",
+                }}
+                aria-label="Preferred caption language"
+              >
+                <option value="en">Captions: English</option>
+                <option value="lg">Captions: Luganda</option>
+                <option value="nyn">Captions: Runyankole-Rukiga</option>
+                <option value="ach">Captions: Acholi</option>
+                <option value="teo">Captions: Ateso</option>
+                <option value="xog">Captions: Lusoga</option>
+                <option value="sw">Captions: Swahili</option>
+              </select>
+              <button type="submit" className="secondary">
+                Save Settings
+              </button>
+            </form>
+            {notice && <p className="muted">{notice}</p>}
           </div>
           {profile.administrator && (
             <div className="card" style={{ marginTop: "1rem", background: "#ffffff" }}>
