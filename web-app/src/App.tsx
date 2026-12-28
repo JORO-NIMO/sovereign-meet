@@ -167,7 +167,7 @@ export function App() {
 
       {page === "not_found" ? (
         <section className="card" role="alert">
-          <span className="badge warn">404 — Page Not Found</span>
+          <span className="badge warn">404 - Page Not Found</span>
           <h2>This page does not exist on Sovereign Meet</h2>
           <p className="muted">
             The address <code>{window.location.pathname}</code> was not found.
@@ -199,8 +199,8 @@ export function App() {
             Sovereign Meet is built for{" "}
             <strong>complete data sovereignty</strong>. Ministries, banks,
             hospitals, universities, and private organisations host every
-            component—identity, PostgreSQL 16, LiveKit SFU media, recordings,
-            and optional offline ONNX AI—inside their own data centre or local
+            component-identity, PostgreSQL 16, LiveKit SFU media, recordings,
+            and optional offline ONNX AI-inside their own data centre or local
             network.
           </p>
           <h3>1. Quick Onsite Docker Compose Setup</h3>
@@ -281,7 +281,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
                 consent, and optional local AI without sending your
                 conversations to external cloud providers. Use it online at{" "}
                 <code>meet.ugadocs.dev</code> or host it inside your own
-                building—even when public internet is down.
+                building-even when public internet is down.
               </p>
             )}
             {docsMode !== "nontech" && (
@@ -309,7 +309,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
             )}
             {docsMode !== "nontech" && (
               <p className="muted">
-                <strong>For Engineers:</strong> Passphrases (15+ chars) are
+                <strong>For Engineers:</strong> Passphrases (8+ chars) are
                 hashed with Argon2id (onsite Rust) or PBKDF2-SHA256 100k
                 iterations (online Worker). Sessions use OS CSPRNG tokens stored
                 as SHA-256 digests in <code>__Host-meet</code> Secure HttpOnly
@@ -349,7 +349,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
                 <strong>For Teams:</strong> Private AI is{" "}
                 <strong>off by default</strong>. When enabled by your
                 organisation and meeting participants, transcription and
-                translation run on your own hardware—supporting English and East
+                translation run on your own hardware-supporting English and East
                 African languages (Luganda, Runyankole-Rukiga, Acholi, Ateso,
                 Lusoga, Swahili) with machine translations clearly labelled.
               </p>
@@ -428,7 +428,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
               <p className="muted">
                 Every organisation gets its own isolated tenant. Once signed in
                 as administrator, you can issue single-use invite codes for your
-                team—or deploy the exact same stack onsite for full air-gapped
+                team-or deploy the exact same stack onsite for full air-gapped
                 data sovereignty.
               </p>
               <form onSubmit={handleAuth} className="row">
@@ -448,7 +448,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
                 />
                 <input
                   type="password"
-                  placeholder="Passphrase (15+ characters)"
+                  placeholder="Passphrase (8+ characters)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -476,7 +476,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
               />
               <input
                 type="password"
-                placeholder="Passphrase (15+ characters)"
+                placeholder="Passphrase (8+ characters)"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -575,7 +575,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
           borderTop: "1px solid var(--border)",
         }}
       >
-        Sovereign Meet — Part of Project 4 (Open-Sourcing Office Tools) ·{" "}
+        Sovereign Meet - Part of Project 4 (Open-Sourcing Office Tools) ·{" "}
         <a href="https://ugadocs.dev" style={{ color: "var(--accent)" }}>
           ugadocs.dev
         </a>

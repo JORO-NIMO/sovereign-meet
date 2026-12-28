@@ -51,7 +51,15 @@ async function request<T>(
     body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
   });
   if (!res.ok) {
-    throw new ApiError(res.status, `Request failed (${res.status})`);
+    let msg = `Request failed (${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: string; message?: string };
+      if (typeof data.message === "string" && data.message) msg = data.message;
+      else if (typeof data.error === "string" && data.error) msg = data.error;
+    } catch {
+      // Non-JSON error body
+    }
+    throw new ApiError(res.status, msg);
   }
   if (res.status === 204) {
     return undefined as T;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sovereign Meet — Documentation</title>
+  <title>Sovereign Meet - Documentation</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -37,7 +37,7 @@
           Sovereign Meet is a private video conferencing and collaboration platform that runs
           entirely inside your organisation's own servers or local network. Unlike cloud-only
           meeting tools, your conversations, recordings, and transcripts never have to leave
-          your building—even if the public internet goes down.
+          your building-even if the public internet goes down.
         </p>
         <ul>
           <li><strong>No silent recording:</strong> Recording only starts when every participant approves, and stops immediately if anyone revokes consent or someone new joins.</li>
@@ -67,7 +67,7 @@
         </p>
       </div>
       <div class="tech">
-        <h3>Technical Steps — Online Self-Hosted</h3>
+        <h3>Technical Steps - Online Self-Hosted</h3>
         <pre><code># 1. Supply secrets via environment or secret manager (never commit secrets)
 export MEET_DB_ADMIN_USER=meet_admin
 export MEET_DB_ADMIN_PASSWORD="&lt;strong-random-password&gt;"
@@ -82,7 +82,7 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d
 # 3. Apply PostgreSQL migrations (0001_foundation &amp; 0002_enrollment_invitations)
 # 4. Run meet-session-api behind deploy/Caddyfile (HTTPS + HSTS)</code></pre>
 
-        <h3>Technical Steps — Offline / Air-Gapped Installation</h3>
+        <h3>Technical Steps - Offline / Air-Gapped Installation</h3>
         <pre><code># On a staging host with internet:
 docker compose -f deploy/docker-compose.sovereign.yml pull
 docker save postgres:16-alpine redis:7-alpine livekit/livekit-server:v1.8 livekit/egress:v1.8 \
@@ -119,7 +119,7 @@ cargo tauri build</code></pre>
       <div class="nontech">
         <p>
           Organisations using AI assistants can connect them safely to Sovereign Meet via the
-          Model Context Protocol (MCP) to check meeting status or manage authorised workflows—without
+          Model Context Protocol (MCP) to check meeting status or manage authorised workflows-without
           ever exposing private recordings or bypassing user permissions.
         </p>
       </div>
@@ -175,7 +175,7 @@ npx wrangler deploy</code></pre>
   </main>
 
   <footer class="muted">
-    Sovereign Meet — Part of Project 4 (Open-Sourcing Office Tools) ·
+    Sovereign Meet - Part of Project 4 (Open-Sourcing Office Tools) ·
     <a href="https://ugadocs.dev" style="color:var(--accent)">ugadocs.dev</a>
   </footer>
 

@@ -228,8 +228,8 @@ export default {
       const orgName = typeof body?.org_name === "string" ? body.org_name.trim() : "";
       const email = typeof body?.email === "string" ? validEmail(body.email) : null;
       const password = typeof body?.password === "string" ? body.password : "";
-      if (!orgName || !email || password.length < 15 || password.length > 1024) {
-        return json({ error: "Provide organisation name, valid email, and 15+ char passphrase" }, 400);
+      if (!orgName || !email || password.length < 8 || password.length > 1024) {
+        return json({ error: "Provide organisation name, valid email, and an 8+ character passphrase" }, 400);
       }
       const existing = await db.prepare("SELECT user_id FROM users WHERE email = ?").bind(email).first();
       if (existing) return json({ error: "Account already exists" }, 409);
@@ -265,8 +265,8 @@ export default {
       const invite = typeof body?.invite_token === "string" ? body.invite_token.trim() : "";
       const email = typeof body?.email === "string" ? validEmail(body.email) : null;
       const password = typeof body?.password === "string" ? body.password : "";
-      if (!invite || !email || password.length < 15 || password.length > 1024) {
-        return json({ error: "Valid invite code, email, and 15+ char passphrase required" }, 400);
+      if (!invite || !email || password.length < 8 || password.length > 1024) {
+        return json({ error: "Valid invite code, email, and 8+ character passphrase required" }, 400);
       }
       const digest = await sha256(invite);
       const now = Math.floor(Date.now() / 1000);

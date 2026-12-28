@@ -1,6 +1,6 @@
-# Sovereign Meet — Open-Source Self-Hosted Communications
+# Sovereign Meet - Open-Source Self-Hosted Communications
 
-Part of **Project 4 — Open-Sourcing Office Tools** ([ugadocs.dev](https://ugadocs.dev)).
+Part of **Project 4 - Open-Sourcing Office Tools** ([ugadocs.dev](https://ugadocs.dev)).
 
 Sovereign Meet is a self-hosted, offline-capable video conferencing and collaboration platform with server-enforced recording consent, LiveKit SFU media infrastructure, React/TypeScript & Tauri v2 clients, and optional offline ONNX Runtime AI. Follow the [current implementation plan](docs/IMPLEMENTATION.md) and [release readiness checklist](docs/RELEASE_READINESS.md).
 
