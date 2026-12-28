@@ -70,6 +70,15 @@ async function request<T>(
   return (await res.json()) as T;
 }
 
+export interface ScheduledMeeting {
+  meeting_id: string;
+  title: string;
+  scheduled_for: string | null;
+  is_public: boolean;
+  waiting_room: boolean;
+  share_url: string;
+}
+
 export const api = {
   me: () => request<Profile>("GET", "/api/auth/me"),
   bootstrapOrg: (org_name: string, email: string, password: string) =>
@@ -106,12 +115,14 @@ export const api = {
   logout: () => request<void>("POST", "/api/auth/logout"),
   updateProfile: (display_name: string) =>
     request<void>("POST", "/api/peers/profile", { display_name }),
-  createMeeting: (is_public = false) =>
-    request<{ meeting_id: string; is_public: boolean; share_url: string }>(
-      "POST",
-      "/api/meetings",
-      { is_public },
-    ),
+  listMeetings: () => request<{ meetings: ScheduledMeeting[] }>("GET", "/api/meetings"),
+  createMeeting: (opts: {
+    title?: string;
+    scheduled_for?: string;
+    is_public?: boolean;
+    waiting_room?: boolean;
+  } = {}) =>
+    request<ScheduledMeeting>("POST", "/api/meetings", opts),
   meetingInfo: (meeting_id: string) =>
     request<{ meeting_id: string; is_public: boolean }>(
       "GET",
@@ -163,10 +174,12 @@ export const api = {
       `/api/meetings/${encodeURIComponent(meeting_id)}/media-token`,
     ),
   meetingPeers: (meeting_id: string) =>
-    request<{ self_id: string; peers: Array<{ user_id: string; label: string }> }>(
-      "GET",
-      `/api/meetings/${encodeURIComponent(meeting_id)}/peers`,
-    ),
+    request<{
+      self_id: string;
+      is_host?: boolean;
+      peers: Array<{ user_id: string; label: string }>;
+      waitlist?: Array<{ user_id: string; label: string }>;
+    }>("GET", `/api/meetings/${encodeURIComponent(meeting_id)}/peers`),
   sendSignal: (meeting_id: string, to_user: string, payload: unknown) =>
     request<void>(
       "POST",

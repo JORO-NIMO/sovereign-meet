@@ -517,9 +517,9 @@ export default {
         return json({ error: "Provide a display name (1-80 characters)" }, 400);
       }
       const m = await db
-        .prepare("SELECT org_id, is_public FROM meetings WHERE meeting_id = ?")
+        .prepare("SELECT org_id, is_public, waiting_room FROM meetings WHERE meeting_id = ?")
         .bind(meetingId)
-        .first<{ org_id: string; is_public: number }>();
+        .first<{ org_id: string; is_public: number; waiting_room: number }>();
       if (!m) return json({ error: "Meeting not found" }, 404);
       if (m.is_public !== 1) {
         return json({ error: "This meeting is private. Please sign in to join." }, 403);
@@ -534,7 +534,7 @@ export default {
         .run();
       await db
         .prepare("INSERT INTO participants (org_id, meeting_id, user_id, moderator, admitted_at) VALUES (?, ?, ?, 0, ?)")
-        .bind(m.org_id, meetingId, guestId, now)
+        .bind(m.org_id, meetingId, guestId, m.waiting_room === 1 ? null : now)
         .run();
       const token = await createSession(db, m.org_id, guestId);
       return noContent({ "set-cookie": sessionCookie(token) });
@@ -557,13 +557,48 @@ export default {
       return noContent();
     }
 
+    if (url.pathname === "/api/meetings" && request.method === "GET") {
+      const rows = await db
+        .prepare(
+          "SELECT meeting_id, title, scheduled_for, is_public, waiting_room, created_at FROM meetings WHERE org_id = ? ORDER BY created_at DESC LIMIT 25",
+        )
+        .bind(p.org_id)
+        .all<{
+          meeting_id: string;
+          title: string;
+          scheduled_for: string | null;
+          is_public: number;
+          waiting_room: number;
+          created_at: number;
+        }>();
+      return json({
+        meetings: rows.results.map((r) => ({
+          meeting_id: r.meeting_id,
+          title: r.title,
+          scheduled_for: r.scheduled_for,
+          is_public: r.is_public === 1,
+          waiting_room: r.waiting_room === 1,
+          share_url: `${url.origin}/m/${r.meeting_id}`,
+        })),
+      });
+    }
+
     if (url.pathname === "/api/meetings" && request.method === "POST") {
       const meetingId = crypto.randomUUID();
+      const title =
+        typeof body?.title === "string" && body.title.trim()
+          ? body.title.trim().slice(0, 160)
+          : "Sovereign Meet";
+      const scheduledFor =
+        typeof body?.scheduled_for === "string" && body.scheduled_for.trim()
+          ? body.scheduled_for.trim()
+          : null;
       const isPublic = body?.is_public ? 1 : 0;
+      const waitingRoom = body?.waiting_room ? 1 : 0;
       const now = Math.floor(Date.now() / 1000);
       await db
-        .prepare("INSERT INTO meetings (org_id, meeting_id, host_id, is_public, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(p.org_id, meetingId, p.user_id, isPublic, now)
+        .prepare("INSERT INTO meetings (org_id, meeting_id, host_id, title, scheduled_for, is_public, waiting_room, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(p.org_id, meetingId, p.user_id, title, scheduledFor, isPublic, waitingRoom, now)
         .run();
       await db
         .prepare("INSERT INTO participants (org_id, meeting_id, user_id, moderator, admitted_at) VALUES (?, ?, ?, 1, ?)")
@@ -572,7 +607,10 @@ export default {
       return json(
         {
           meeting_id: meetingId,
+          title,
+          scheduled_for: scheduledFor,
           is_public: isPublic === 1,
+          waiting_room: waitingRoom === 1,
           share_url: `${url.origin}/m/${meetingId}`,
         },
         201,
@@ -615,12 +653,47 @@ export default {
 
     if (url.pathname === "/api/peers/join" && request.method === "POST") {
       const meetingId = typeof body?.meeting_id === "string" ? body.meeting_id : "";
-      const m = await db.prepare("SELECT meeting_id FROM meetings WHERE org_id = ? AND meeting_id = ?").bind(p.org_id, meetingId).first();
+      const m = await db
+        .prepare("SELECT host_id, waiting_room FROM meetings WHERE org_id = ? AND meeting_id = ?")
+        .bind(p.org_id, meetingId)
+        .first<{ host_id: string; waiting_room: number }>();
       if (!m) return json({ error: 404 }, 404);
       const now = Math.floor(Date.now() / 1000);
-      await db.prepare("INSERT OR IGNORE INTO participants (org_id, meeting_id, user_id, admitted_at) VALUES (?, ?, ?, ?)").bind(p.org_id, meetingId, p.user_id, now).run();
-      await db.prepare("UPDATE participants SET left_at = NULL, admitted_at = COALESCE(admitted_at, ?) WHERE org_id = ? AND meeting_id = ? AND user_id = ?").bind(now, p.org_id, meetingId, p.user_id).run();
+      const autoAdmit = m.waiting_room === 0 || m.host_id === p.user_id ? now : null;
+      await db
+        .prepare("INSERT OR IGNORE INTO participants (org_id, meeting_id, user_id, admitted_at) VALUES (?, ?, ?, ?)")
+        .bind(p.org_id, meetingId, p.user_id, autoAdmit)
+        .run();
+      await db
+        .prepare("UPDATE participants SET left_at = NULL WHERE org_id = ? AND meeting_id = ? AND user_id = ?")
+        .bind(p.org_id, meetingId, p.user_id)
+        .run();
       return noContent();
+    }
+
+    if (url.pathname === "/api/peers/admit" && request.method === "POST") {
+      const meetingId = typeof body?.meeting_id === "string" ? body.meeting_id : "";
+      const targetUserId = typeof body?.user_id === "string" ? body.user_id : "";
+      const m = await db
+        .prepare("SELECT host_id FROM meetings WHERE org_id = ? AND meeting_id = ?")
+        .bind(p.org_id, meetingId)
+        .first<{ host_id: string }>();
+      if (!m || m.host_id !== p.user_id) return json({ error: 403 }, 403);
+      const now = Math.floor(Date.now() / 1000);
+      await db
+        .prepare("UPDATE participants SET admitted_at = ? WHERE org_id = ? AND meeting_id = ? AND user_id = ? AND admitted_at IS NULL")
+        .bind(now, p.org_id, meetingId, targetUserId)
+        .run();
+      await db
+        .prepare("UPDATE meetings SET roster_revision = roster_revision + 1 WHERE org_id = ? AND meeting_id = ?")
+        .bind(p.org_id, meetingId)
+        .run();
+      await closeOpenBallots(db, p.org_id, meetingId);
+      const rev = await db
+        .prepare("SELECT roster_revision FROM meetings WHERE org_id = ? AND meeting_id = ?")
+        .bind(p.org_id, meetingId)
+        .first<{ roster_revision: number }>();
+      return json({ roster_revision: rev?.roster_revision ?? 0 });
     }
 
     if (url.pathname === "/api/peers/leave" && request.method === "POST") {
@@ -720,11 +793,15 @@ export default {
       return json({ url: env.LIVEKIT_URL, token, expires_in: 600 });
     }
 
-    // Authenticated meeting peers list for online WebRTC P2P
+    // Authenticated meeting peers & waitlist for online WebRTC P2P
     const peersMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/peers$/);
     if (peersMatch && request.method === "GET") {
       const meetingId = decodeURIComponent(peersMatch[1]);
-      const rows = await db
+      const m = await db
+        .prepare("SELECT host_id FROM meetings WHERE org_id = ? AND meeting_id = ?")
+        .bind(p.org_id, meetingId)
+        .first<{ host_id: string }>();
+      const admitted = await db
         .prepare(
           `SELECT p.user_id, COALESCE(u.display_name, u.email) as label
            FROM participants p JOIN users u ON p.org_id = u.org_id AND p.user_id = u.user_id
@@ -732,7 +809,25 @@ export default {
         )
         .bind(p.org_id, meetingId)
         .all<{ user_id: string; label: string }>();
-      return json({ self_id: p.user_id, peers: rows.results });
+      const waitlist =
+        m && m.host_id === p.user_id
+          ? (
+              await db
+                .prepare(
+                  `SELECT p.user_id, COALESCE(u.display_name, u.email) as label
+                   FROM participants p JOIN users u ON p.org_id = u.org_id AND p.user_id = u.user_id
+                   WHERE p.org_id = ? AND p.meeting_id = ? AND p.admitted_at IS NULL AND p.left_at IS NULL`,
+                )
+                .bind(p.org_id, meetingId)
+                .all<{ user_id: string; label: string }>()
+            ).results
+          : [];
+      return json({
+        self_id: p.user_id,
+        is_host: Boolean(m && m.host_id === p.user_id),
+        peers: admitted.results,
+        waitlist,
+      });
     }
 
     // Authenticated WebRTC P2P signalling (server derives from_user from session cookie)

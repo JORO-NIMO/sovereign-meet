@@ -54,12 +54,17 @@ def main() -> None:
             down = "migrations/0001_foundation.down.sql"
             up2 = "migrations/0002_enrollment_invitations.up.sql"
             down2 = "migrations/0002_enrollment_invitations.down.sql"
+            up3 = "migrations/0003_scheduling_and_public_meetings.up.sql"
+            down3 = "migrations/0003_scheduling_and_public_meetings.down.sql"
             sql("-f", up)
             sql("-f", up2)
+            sql("-f", up3)
+            sql("-f", down3)
             sql("-f", down2)
             sql("-f", down)
             sql("-f", up)
             sql("-f", up2)
+            sql("-f", up3)
             sql("-f", "tests/foundation.sql")
             runtime_secret = secrets.token_hex(32)
             admin_token = "tok_" + secrets.token_hex(32)

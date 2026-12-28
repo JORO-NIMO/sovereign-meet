@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, type Profile } from "./api";
+import { api, ApiError, type Profile, type ScheduledMeeting } from "./api";
 import { MeetingRoom } from "./MeetingRoom";
 
 type Page = "app" | "docs" | "setup" | "not_found";
@@ -38,7 +38,11 @@ export function App() {
   const [defaultMic, setDefaultMic] = useState(true);
   const [defaultCam, setDefaultCam] = useState(false);
   const [captionLang, setCaptionLang] = useState("en");
+  const [meetingTitle, setMeetingTitle] = useState("");
+  const [scheduledFor, setScheduledFor] = useState("");
   const [newMeetingPublic, setNewMeetingPublic] = useState(false);
+  const [newMeetingWaitlist, setNewMeetingWaitlist] = useState(false);
+  const [scheduledMeetings, setScheduledMeetings] = useState<ScheduledMeeting[]>([]);
   const [meetingIdInput, setMeetingIdInput] = useState(
     () => meetingIdFromPath(window.location.pathname) ?? "",
   );
@@ -75,6 +79,10 @@ export function App() {
         setProfile(p);
         setDisplayName(p.display_name ?? "");
         setBackendOffline(false);
+        api
+          .listMeetings()
+          .then((res) => setScheduledMeetings(res.meetings))
+          .catch(() => {});
         if (sharedId) {
           api
             .joinMeeting(sharedId)
@@ -142,12 +150,25 @@ export function App() {
     setActiveMeetingId(null);
   };
 
-  const handleCreateMeeting = async () => {
+  const handleCreateMeeting = async (startNow: boolean) => {
     setError(null);
+    setNotice(null);
     try {
-      const { meeting_id } = await api.createMeeting(newMeetingPublic);
-      window.history.pushState({}, "", `/m/${meeting_id}`);
-      setActiveMeetingId(meeting_id);
+      const created = await api.createMeeting({
+        title: meetingTitle.trim() || "Sovereign Meet",
+        scheduled_for: scheduledFor || undefined,
+        is_public: newMeetingPublic,
+        waiting_room: newMeetingWaitlist,
+      });
+      setScheduledMeetings((prev) => [created, ...prev]);
+      setMeetingTitle("");
+      setScheduledFor("");
+      if (startNow) {
+        window.history.pushState({}, "", `/m/${created.meeting_id}`);
+        setActiveMeetingId(created.meeting_id);
+      } else {
+        setNotice(`Scheduled "${created.title}". Share link: ${created.share_url}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create meeting");
     }
@@ -628,32 +649,116 @@ docker compose -f deploy/docker-compose.sovereign.yml up -d`}
             {profile.org_name ? `· ${profile.org_name} ` : ""}
             {profile.administrator ? "(Administrator)" : "(Member)"}
           </p>
-          <div className="row" style={{ marginTop: "1rem" }}>
-            <label className="row" style={{ gap: "0.35rem" }}>
-              <input
-                type="checkbox"
-                style={{ minWidth: "auto" }}
-                checked={newMeetingPublic}
-                onChange={(e) => setNewMeetingPublic(e.target.checked)}
-              />
-              Public (anyone with link)
-            </label>
-            <button onClick={handleCreateMeeting}>
-              {newMeetingPublic ? "New Public Meeting" : "New Private Meeting"}
-            </button>
-            <form onSubmit={handleJoinMeeting} className="row">
+          <div className="card" style={{ marginTop: "1rem", background: "#ffffff" }}>
+            <h3>Start or Schedule a Meeting</h3>
+            <div className="row">
               <input
                 type="text"
-                placeholder="Meeting UUID"
-                value={meetingIdInput}
-                onChange={(e) => setMeetingIdInput(e.target.value)}
-                required
+                placeholder="Meeting title (optional)"
+                value={meetingTitle}
+                onChange={(e) => setMeetingTitle(e.target.value)}
               />
-              <button type="submit" className="secondary">
-                Join Meeting
+              <input
+                type="datetime-local"
+                aria-label="Schedule date and time"
+                value={scheduledFor}
+                onChange={(e) => setScheduledFor(e.target.value)}
+              />
+              <label className="row" style={{ gap: "0.35rem" }}>
+                <input
+                  type="checkbox"
+                  style={{ minWidth: "auto" }}
+                  checked={newMeetingPublic}
+                  onChange={(e) => setNewMeetingPublic(e.target.checked)}
+                />
+                Public link
+              </label>
+              <label className="row" style={{ gap: "0.35rem" }}>
+                <input
+                  type="checkbox"
+                  style={{ minWidth: "auto" }}
+                  checked={newMeetingWaitlist}
+                  onChange={(e) => setNewMeetingWaitlist(e.target.checked)}
+                />
+                Waiting room (waitlist)
+              </label>
+            </div>
+            <div className="row" style={{ marginTop: "0.75rem" }}>
+              <button onClick={() => handleCreateMeeting(true)}>
+                Start Meeting Now
               </button>
-            </form>
+              <button
+                className="secondary"
+                onClick={() => handleCreateMeeting(false)}
+              >
+                Schedule for Later
+              </button>
+              <form onSubmit={handleJoinMeeting} className="row">
+                <input
+                  type="text"
+                  placeholder="Meeting UUID"
+                  value={meetingIdInput}
+                  onChange={(e) => setMeetingIdInput(e.target.value)}
+                  required
+                />
+                <button type="submit" className="secondary">
+                  Join Meeting
+                </button>
+              </form>
+            </div>
           </div>
+
+          {scheduledMeetings.length > 0 && (
+            <div className="card" style={{ marginTop: "1rem", background: "#ffffff" }}>
+              <h3>Scheduled &amp; Recent Meetings</h3>
+              <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                {scheduledMeetings.map((m) => (
+                  <li
+                    key={m.meeting_id}
+                    className="row"
+                    style={{
+                      justifyContent: "space-between",
+                      padding: "0.5rem 0",
+                      borderBottom: "1px solid var(--border)",
+                    }}
+                  >
+                    <div>
+                      <strong>{m.title}</strong>{" "}
+                      <span className="badge">
+                        {m.is_public ? "Public" : "Private"}
+                      </span>{" "}
+                      {m.waiting_room && (
+                        <span className="badge">Waitlist</span>
+                      )}
+                      {m.scheduled_for && (
+                        <div className="muted">Scheduled: {m.scheduled_for}</div>
+                      )}
+                    </div>
+                    <div className="row">
+                      <button
+                        className="secondary"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(m.share_url).catch(() => {});
+                          setNotice(`Copied link: ${m.share_url}`);
+                        }}
+                      >
+                        Copy Link
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await api.joinMeeting(m.meeting_id);
+                          window.history.pushState({}, "", `/m/${m.meeting_id}`);
+                          setActiveMeetingId(m.meeting_id);
+                        }}
+                      >
+                        Join
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div
             className="card"

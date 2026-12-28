@@ -35,6 +35,7 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
     ConnectionQuality.Unknown,
   );
   const [participants, setParticipants] = useState<string[]>([]);
+  const [waitlist, setWaitlist] = useState<Array<{ user_id: string; label: string }>>([]);
   const [remoteStreams, setRemoteStreams] = useState<
     Array<{ peerId: string; stream: MediaStream }>
   >([]);
@@ -107,8 +108,9 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
       const tick = async () => {
         if (!active) return;
         try {
-          const { self_id, peers } = await api.meetingPeers(meetingId);
+          const { self_id, peers, waitlist: pending } = await api.meetingPeers(meetingId);
           setParticipants(peers.map((p) => p.label));
+          setWaitlist(pending ?? []);
           for (const peer of peers) {
             if (peer.user_id !== self_id && self_id < peer.user_id && !pcsRef.current.has(peer.user_id)) {
               const pc = getOrCreatePc(peer.user_id);
@@ -415,6 +417,31 @@ export function MeetingRoom({ meetingId, onLeave }: Props) {
           <p className="muted">Waiting for admission or consent state...</p>
         )}
       </div>
+
+      {waitlist.length > 0 && (
+        <div className="card" style={{ marginTop: "1rem", background: "#ffffff" }}>
+          <h3>Waiting Room / Waitlist ({waitlist.length})</h3>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {waitlist.map((w) => (
+              <li
+                key={w.user_id}
+                className="row"
+                style={{ justifyContent: "space-between", padding: "0.35rem 0" }}
+              >
+                <span>{w.label}</span>
+                <button
+                  onClick={async () => {
+                    await api.admitPeer(meetingId, w.user_id);
+                    setWaitlist((prev) => prev.filter((x) => x.user_id !== w.user_id));
+                  }}
+                >
+                  Admit
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div style={{ marginTop: "1rem" }}>
         <h3>Participants ({participants.length})</h3>
