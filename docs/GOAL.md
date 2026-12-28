@@ -91,3 +91,7 @@ PR #15 merged at c0bad34 after all scan, web, PostgreSQL 16, Linux, Windows and 
 ## Stage 0 operator closure (2026-12-27)
 
 PR #16 merged at 97faa2a. Configured GitHub Repository Ruleset `#30650495` protecting `main` (admin-only direct push, PR + 5 CI checks required). Operator (`JORO-NIMO`) confirmed: (1) private GitHub Support cached-object purge request submitted, (2) both historical accounts were test-only, and (3) no external backups or cloud-sync copies remain exposed. Recorded redacted closure evidence in `docs/INCIDENT.md` and marked Gate 0 closed in `docs/RELEASE_READINESS.md`. Remaining release gates are Stage 7 live-media, E2E browser, offline-install, and independent security assessment drills.
+
+## Tauri v2 desktop packaging and Cloudflare docs portal
+
+PR #18 merged at ca1271e closing Gate 0. Added `desktop-tauri/` (Rust + Tauri v2 native desktop wrapper targeting `web-app/dist` with strict CSP and Sovereign Meet branding), `docs-site/` (offline-capable technical & non-technical documentation portal covering online/offline setup, Tauri desktop, MCP support, and offline ONNX AI, configured for Cloudflare Workers Static Assets in `docs-site/wrangler.jsonc` with observability & tracing enabled), and extended `scripts/test_deploy_configs.py`.

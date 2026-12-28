@@ -26,6 +26,19 @@ class DeployConfigTests(unittest.TestCase):
         self.assertIn("Strict-Transport-Security", text)
         self.assertIn("header_up -X-Forwarded-For", text)
 
+    def test_docs_site_cloudflare_and_tauri_configs(self) -> None:
+        wrangler = (ROOT / "docs-site" / "wrangler.jsonc").read_text(encoding="utf-8")
+        self.assertIn('"enabled": true', wrangler)
+        self.assertIn('"traces"', wrangler)
+        self.assertIn('"directory": "./public"', wrangler)
+        html = (ROOT / "docs-site" / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Sovereign Meet Documentation", html)
+        tauri = (ROOT / "desktop-tauri" / "src-tauri" / "tauri.conf.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('"productName": "Sovereign Meet"', tauri)
+        self.assertIn('"frontendDist": "../../web-app/dist"', tauri)
+
 
 if __name__ == "__main__":
     unittest.main()
