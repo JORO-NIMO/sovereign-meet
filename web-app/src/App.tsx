@@ -74,7 +74,7 @@ export function App() {
         setNotice(
           res.email_dispatched
             ? "Confirmation code sent to your email. Enter the 6-digit code below to activate your account."
-            : "Account created (pending email confirmation). Configure RESEND_API_KEY on the Worker to dispatch confirmation emails.",
+            : "Account created (pending email confirmation). Enable Cloudflare Email Sending for ugadocs.dev in Port 4 to dispatch confirmation emails.",
         );
         setAuthTab("verify");
         setPassword("");
@@ -83,7 +83,7 @@ export function App() {
         setNotice(
           res.email_dispatched
             ? "Organisation created! Check your email for your 6-digit confirmation code to activate sign-in."
-            : "Organisation created (pending email confirmation). Configure RESEND_API_KEY on the Worker to dispatch confirmation emails.",
+            : "Organisation created (pending email confirmation). Enable Cloudflare Email Sending for ugadocs.dev in Port 4 to dispatch confirmation emails.",
         );
         setAuthTab("verify");
         setPassword("");

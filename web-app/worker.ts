@@ -8,12 +8,25 @@ interface D1Database {
   prepare(query: string): D1PreparedStatement;
 }
 
+interface EmailServiceBinding {
+  send(message: {
+    from: { email: string; name?: string };
+    to: string[];
+    subject: string;
+    text: string;
+    html: string;
+  }): Promise<unknown>;
+}
+
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   DB?: D1Database;
+  EMAIL?: EmailServiceBinding;
   BACKEND_ORIGIN?: string;
-  RESEND_API_KEY?: string;
   MAIL_FROM?: string;
+  LIVEKIT_URL?: string;
+  LIVEKIT_API_KEY?: string;
+  LIVEKIT_API_SECRET?: string;
 }
 
 const COOKIE = "__Host-meet";
@@ -166,22 +179,69 @@ async function sendVerificationEmail(
   to: string,
   code: string,
 ): Promise<boolean> {
-  if (!env.RESEND_API_KEY) return false;
-  const from = env.MAIL_FROM || "Sovereign Meet <noreply@ugadocs.dev>";
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
+  if (!env.EMAIL) return false;
+  try {
+    await env.EMAIL.send({
+      from: {
+        email: env.MAIL_FROM || "noreply@ugadocs.dev",
+        name: "Sovereign Meet",
+      },
       to: [to],
       subject: "Confirm your Sovereign Meet email",
       text: `Your Sovereign Meet email confirmation code is: ${code}\n\nThis code expires in 15 minutes.`,
-    }),
-  });
-  return res.ok;
+      html: `<p>Your Sovereign Meet email confirmation code is: <strong>${code}</strong></p><p>This code expires in 15 minutes.</p>`,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function b64url(bytes: Uint8Array): string {
+  let str = "";
+  for (const b of bytes) str += String.fromCharCode(b);
+  return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function signLiveKitJwt(
+  apiKey: string,
+  apiSecret: string,
+  room: string,
+  identity: string,
+  roomAdmin: boolean,
+  ttlSecs = 600,
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const header = b64url(enc.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const claims = b64url(
+    enc.encode(
+      JSON.stringify({
+        iss: apiKey,
+        sub: identity,
+        nbf: now,
+        exp: now + ttlSecs,
+        video: {
+          roomJoin: true,
+          room,
+          canPublish: true,
+          canSubscribe: true,
+          canPublishData: true,
+          roomAdmin,
+        },
+      }),
+    ),
+  );
+  const input = `${header}.${claims}`;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(apiSecret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(input)));
+  return `${input}.${b64url(sig)}`;
 }
 
 async function issueEmailChallenge(
@@ -498,6 +558,34 @@ export default {
         unanimous: Boolean(b && eligible > 0 && eligible === approved),
         recording_enabled: true,
       });
+    }
+
+    const mediaMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/media-token$/);
+    if (mediaMatch && request.method === "POST") {
+      const meetingId = decodeURIComponent(mediaMatch[1]);
+      if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+        return json(
+          {
+            error: "media_unconfigured",
+            message:
+              "LiveKit SFU is not configured on this Worker yet. Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET to enable live audio/video tracks.",
+          },
+          503,
+        );
+      }
+      const part = await db
+        .prepare("SELECT moderator FROM participants WHERE org_id = ? AND meeting_id = ? AND user_id = ? AND admitted_at IS NOT NULL AND left_at IS NULL")
+        .bind(p.org_id, meetingId, p.user_id)
+        .first<{ moderator: number }>();
+      if (!part) return json({ error: 403 }, 403);
+      const token = await signLiveKitJwt(
+        env.LIVEKIT_API_KEY,
+        env.LIVEKIT_API_SECRET,
+        `${p.org_id}:${meetingId}`,
+        p.user_id,
+        part.moderator === 1,
+      );
+      return json({ url: env.LIVEKIT_URL, token, expires_in: 600 });
     }
 
     return json({ error: 404 }, 404);

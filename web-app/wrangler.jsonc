@@ -15,6 +15,11 @@
       "database_id": "5da33a02-f6ad-4229-be0b-adff5f03a63f"
     }
   ],
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {
