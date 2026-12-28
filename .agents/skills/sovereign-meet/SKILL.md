@@ -10,3 +10,10 @@ Start at the earliest open gate. Advance explicitly authorised independent found
 Keep existing workflows usable until replacements pass. Update contracts, clients, migration, rollback and operations together. Enforce identity, tenancy and consent on the server. LiveKit owns WebRTC signalling. Never route production media through the legacy relay. Keep recording and inference off when policy or consent is uncertain.
 
 Update docs/HANDOFF.md and docs/GOAL.md with created, changed and retired files, architecture and security effects, migrations, deployment effects, exact test results, evidence links, blockers and next action. Report each stage before moving on. Missing, skipped or failing evidence keeps a gate open. Stop on verified completion, a user stop, or a blocker with no independent work left. Do not repeatedly retry an unchanged external blocker.
+
+## Online Deployment (Cloudflare Port 4)
+- Always deploy the production `web-app/` (never the legacy `web/` prototype) to Worker `sovereign-meet` (`https://meet.ugadocs.dev`) under Cloudflare account **Port 4** (`CLOUDFLARE_ACCOUNT_ID=34eff427e2830dfba1ed210a8ef4d567`).
+- Keep documentation built into `https://meet.ugadocs.dev/docs` (with Non-Technical and Technical & DevOps views), not a separate domain.
+- Use Cloudflare Email Sending (`send_email` binding `EMAIL` from `noreply@ugadocs.dev`) for signup confirmation codes; never introduce Resend or third-party email API keys.
+- Online meetings use Cloudflare Realtime (Calls) SFU when configured or built-in authenticated D1 WebRTC P2P fallback; offline/onsite office deployments use self-hosted LiveKit SFU + Redis + TURN.
+- Append (never overwrite or delete) completed steps, commits, and proof links to `C:\Users\ADMIN\OneDrive\Desktop\filefran.txt`.
